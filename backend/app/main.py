@@ -1295,8 +1295,34 @@ def refresh_priority_sports_data(
                     raise ValueError("NCAAB stats refresh requires stat_path such as team/28 or individual/20.")
                 observations = normalize_ncaab_stats(result["data"], stat_path, season or datetime.now(timezone.utc).year, result["checked_at"])
         else:
-            result = nhl_data(resource, date_value, game_id, team, player_id)
-            if resource == "score":
+            if resource == "boxscores":
+                score_result = nhl_data("score", date_value, game_id, team, player_id)
+                observations = normalize_nhl_scoreboard(score_result["data"], score_result["checked_at"])
+                boxscore_urls = []
+                active_states = {"LIVE", "CRIT", "FINAL", "OFF", "OVER"}
+                for game in (score_result["data"].get("games") or []):
+                    if not isinstance(game, dict):
+                        continue
+                    current_state = str(game.get("gameState") or game.get("gameScheduleState") or "").upper()
+                    current_game_id = game.get("id")
+                    if current_game_id is None or current_state not in active_states:
+                        continue
+                    boxscore_result = nhl_data("boxscore", game_id=int(current_game_id))
+                    observations.extend(
+                        normalize_nhl_boxscore(boxscore_result["data"], int(current_game_id), boxscore_result["checked_at"])
+                    )
+                    boxscore_urls.append(boxscore_result["source_url"])
+                result = {
+                    "provider": score_result["provider"],
+                    "checked_at": score_result["checked_at"],
+                    "source_url": score_result["source_url"],
+                    "boxscore_source_urls": boxscore_urls,
+                }
+            else:
+                result = nhl_data(resource, date_value, game_id, team, player_id)
+            if resource == "boxscores":
+                pass
+            elif resource == "score":
                 observations = normalize_nhl_scoreboard(result["data"], result["checked_at"])
             elif resource == "boxscore":
                 if not game_id:
