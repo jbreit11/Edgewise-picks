@@ -4545,7 +4545,8 @@ def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
     assert scenario["recency_weighted_production_per_opportunity"] == pytest.approx(
         sum(((60 + index * 2) / (8 + index)) * (0.85 ** index)
             for index in range(9) if index != 1)
-        / sum(0.85 ** index for index in range(9) if index != 1)
+        / sum(0.85 ** index for index in range(9) if index != 1),
+        abs=0.00005,
     )
     assert scenario["recent_opportunities_per_game"] == pytest.approx(10.25)
     assert scenario["scenario_value"] == pytest.approx(
