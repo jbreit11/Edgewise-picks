@@ -1308,7 +1308,7 @@ def get_player_prop_baseline(
             DataObservation.sport == sport.strip().lower(),
             DataObservation.metric == metric.strip().lower(),
             DataObservation.event_key.is_not(None),
-        ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(2000)
+        ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
     ).scalars().all()
     by_event = {}
     for row in rows:
