@@ -312,3 +312,37 @@ def test_backtest_does_not_mix_bookmakers(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["combinations_tested"] == 0
+
+
+def test_straight_backtest_includes_spread_and_total_sides(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"spread-1","sport":"Basketball","league":"Test League","event_start_at":"2024-03-01T18:00:00Z","market_type":"spread","market_name":"Point Spread","selection":"Home -3.5","line_value":-3.5,"odds_american":-110,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"spread-1","sport":"Basketball","league":"Test League","event_start_at":"2024-03-01T18:00:00Z","market_type":"spread","market_name":"Point Spread","selection":"Away +3.5","line_value":3.5,"odds_american":-110,"result":"loss","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"total-1","sport":"Basketball","league":"Test League","event_start_at":"2024-03-01T20:00:00Z","market_type":"total","market_name":"Game Total","selection":"Over 215.5","line_value":215.5,"odds_american":-110,"result":"loss","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"total-1","sport":"Basketball","league":"Test League","event_start_at":"2024-03-01T20:00:00Z","market_type":"total","market_name":"Game Total","selection":"Under 215.5","line_value":215.5,"odds_american":-110,"result":"win","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post("/api/backtest/markets/import", json={"outcomes": rows}, headers={"X-Import-Key":"test-secret"})
+    assert imported.status_code == 201
+    assert imported.json()["imported"] == 4
+    spreads = client.get("/api/backtest/straight-bets", params={"start_date":"2024-03-01","end_date":"2024-03-01","market_type":"spread"})
+    assert spreads.status_code == 200
+    assert spreads.json()["bets_tested"] == 2
+    assert spreads.json()["wins"] == 1 and spreads.json()["losses"] == 1
+    totals = client.get("/api/backtest/straight-bets", params={"start_date":"2024-03-01","end_date":"2024-03-01","market_type":"total"})
+    assert totals.status_code == 200
+    assert totals.json()["bets_tested"] == 2
+    assert totals.json()["wins"] == 1 and totals.json()["losses"] == 1
+
+
+def test_straight_backtest_supports_player_props_and_moneylines(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = []
+    for kind, selection, result in [("moneyline","Home","win"),("player_prop","Over 24.5 points","win"),("player_prop","Under 24.5 points","loss")]:
+        rows.append({"event_key":"event-"+kind,"sport":"Basketball","league":"Test League","event_start_at":"2024-03-02T18:00:00Z","market_type":kind,"market_name":"Player Points" if kind=="player_prop" else "Moneyline","selection":selection,"line_value":24.5 if kind=="player_prop" else None,"odds_american":-110,"result":result,"bookmaker":"Book A","is_closing_line":True})
+    imported = client.post("/api/backtest/markets/import", json={"outcomes":rows}, headers={"X-Import-Key":"test-secret"})
+    assert imported.status_code == 201
+    props = client.get("/api/backtest/straight-bets", params={"start_date":"2024-03-02","end_date":"2024-03-02","market_type":"player_prop"})
+    assert props.status_code == 200 and props.json()["bets_tested"] == 2
+    moneyline = client.get("/api/backtest/straight-bets", params={"start_date":"2024-03-02","end_date":"2024-03-02","market_type":"moneyline"})
+    assert moneyline.status_code == 200 and moneyline.json()["bets_tested"] == 1
