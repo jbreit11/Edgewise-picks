@@ -120,20 +120,6 @@ jobs:
           curl --fail --silent --show-error --retry 2 --max-time 180 \
             --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
             "$EDGEWISE_API_URL/api/data/pro/ncaab/boxscores/refresh?date=$GAME_DATE"
-      - name: Refresh NCAA men's basketball player box scores
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/20 * * * *'
-        env:
-          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
-          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
-        run: |
-          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
-            echo "Skipped: backend URL and import key secrets are not configured."
-            exit 0
-          fi
-          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('America/New_York')).date().isoformat())")
-          curl --fail --silent --show-error --retry 2 --max-time 180 \
-            --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
-            "$EDGEWISE_API_URL/api/data/pro/ncaab/boxscores/refresh?date=$GAME_DATE"
       - name: Refresh all 32 NHL team rosters for player discovery
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 8 * * *'
         env:
