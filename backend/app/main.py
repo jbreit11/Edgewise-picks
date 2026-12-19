@@ -1610,7 +1610,8 @@ def refresh_priority_sports_data(
                         continue
                     boxscore_result = nhl_data("boxscore", game_id=int(current_game_id))
                     native_rows = normalize_nhl_boxscore(
-                        boxscore_result["data"], int(current_game_id), boxscore_result["checked_at"]
+                        boxscore_result["data"], int(current_game_id), boxscore_result["checked_at"],
+                        game_context={"awayTeam": game.get("awayTeam") or {}, "homeTeam": game.get("homeTeam") or {}},
                     )
                     observations.extend(native_rows)
                     game_teams = [game.get("awayTeam") or {}, game.get("homeTeam") or {}]
@@ -1630,6 +1631,7 @@ def refresh_priority_sports_data(
                         observations.extend(normalize_nhl_boxscore(
                             boxscore_result["data"], int(current_game_id),
                             boxscore_result["checked_at"], event_key_override=odds_event_key,
+                            game_context={"awayTeam": game.get("awayTeam") or {}, "homeTeam": game.get("homeTeam") or {}},
                         ))
                     boxscore_urls.append(boxscore_result["source_url"])
                 result = {
