@@ -154,6 +154,7 @@ jobs:
         env:
           EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
           HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
           if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
             echo "Skipped: backend URL and import key secrets are not configured."
@@ -165,11 +166,7 @@ jobs:
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/espn/$SPORT/scoreboard/refresh?date=$GAME_DATE"
           done
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            curl --fail --silent --show-error --retry 2 --max-time 60 \\
-              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \\
-              "$EDGEWISE_API_URL/api/data/espn/ncaab/scoreboard/refresh?date=$GAME_DATE"
-          fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ "$SCHEDULE" = "*/20 * * * *" ]; then
             curl --fail --silent --show-error --retry 2 --max-time 60 \
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/espn/ncaab/scoreboard/refresh?date=$GAME_DATE"
