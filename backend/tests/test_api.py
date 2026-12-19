@@ -240,6 +240,20 @@ def test_parlay_category_rejects_wrong_leg_count_and_wrong_odds_type():
     assert client.post("/api/parlays/moneyline", json=wrong_type).status_code == 422
 
 
+def test_moneyline_parlay_rejects_two_correlated_legs_from_same_event():
+    payload = {
+        "category": "favorites",
+        "stake": 10,
+        "legs": [
+            sample_leg("Green Bay Packers vs Chicago Bears", -150),
+            sample_leg("  green bay packers VS chicago bears  ", -200, hours=2),
+        ],
+    }
+    response = client.post("/api/parlays/moneyline", json=payload)
+    assert response.status_code == 422
+    assert "one leg per event" in response.json()["detail"][0]["msg"]
+
+
 def test_parlay_rejects_leg_that_has_already_started():
     payload = {
         "category": "favorites",
