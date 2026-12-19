@@ -259,9 +259,9 @@ def backtest_moneyline_parlays(
                 truncated = True
                 break
             tested += 1
-            total_staked += stake
             if any(row.result == "loss" for row in combo_rows):
                 losses += 1
+                total_staked += stake
                 net_profit -= stake
                 continue
             winning_legs = [row for row in combo_rows if row.result == "win"]
@@ -271,6 +271,7 @@ def backtest_moneyline_parlays(
             combined = combined_american_odds(winning_legs)
             profit = stake * (combined / 100 if combined > 0 else 100 / abs(combined))
             wins += 1
+            total_staked += stake
             net_profit += profit
         if truncated:
             break
