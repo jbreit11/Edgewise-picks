@@ -3382,15 +3382,25 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
     values = [24, 18, 20, 30, 12]
     with TestingSessionLocal() as db:
         for index, value in enumerate(values):
+            game_key = f"ncaab:prop-game-{index}"
+            game_date = (base + timedelta(days=index)).date().isoformat()
             db.add(DataObservation(
                 sport="ncaab", league="NCAA Men's Division I", entity_type="player",
                 entity_id="prop-player-1", entity_name="Example Guard", metric="points",
                 value_number=value, unit="points", source="test-feed",
-                source_record_id=f"prop-game-{index}", event_key=f"ncaab:prop-game-{index}",
+                source_record_id=f"prop-game-{index}", event_key=game_key,
                 # Deliberately reverse ingestion time: backfilled feeds must still
                 # order the sample by the actual game date, not arrival time.
                 observed_at=base + timedelta(days=4 - index),
-                context={"stat_scope": "game", "game_date": (base + timedelta(days=index)).date().isoformat()},
+                context={"stat_scope": "game", "game_date": game_date},
+            ))
+            db.add(DataObservation(
+                sport="ncaab", league="NCAA Men's Division I", entity_type="player",
+                entity_id="prop-player-1", entity_name="Example Guard", metric="min",
+                value_number=30 + index, unit="minutes", source="test-feed",
+                source_record_id=f"prop-minutes-{index}", event_key=game_key,
+                observed_at=base + timedelta(days=4 - index),
+                context={"stat_scope": "game", "game_date": game_date},
             ))
         db.commit()
     response = client.get(
@@ -3410,4 +3420,7 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
     assert data["consistency"]["current_over_streak"] == 0
     assert data["games"][0]["value"] == 12
     assert data["recent_trend"] is None
+    assert data["workload"]["metric"] == "min"
+    assert data["workload"]["games_with_data"] == 5
+    assert data["workload"]["last_5_average"] == 32.0
     assert "not predictive probabilities" in data["data_note"]
