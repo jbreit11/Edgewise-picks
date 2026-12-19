@@ -529,6 +529,73 @@ def refresh_espn_league_event_odds(
     }
 
 
+
+@app.post("/api/data/espn/{sport_category}/{league_code}/odds/refresh")
+def refresh_espn_league_scoreboard_odds(
+    sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
+    league_code: str = Path(min_length=2, max_length=50),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    max_events: int = Query(default=20, ge=1, le=30),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Refresh available odds for upcoming games in any supported ESPN league."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        board = espn_league_scoreboard(sport_category, league_code, date_value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    events = board["data"].get("events", [])
+    selected = []
+    for event in events:
+        competition = (event.get("competitions") or [{}])[0]
+        status_data = competition.get("status") or event.get("status") or {}
+        status_type = status_data.get("type") or {}
+        if status_type.get("completed") is True:
+            continue
+        competitors = competition.get("competitors") or []
+        home = next((team for team in competitors if team.get("homeAway") == "home"), {})
+        away = next((team for team in competitors if team.get("homeAway") == "away"), {})
+        selected.append({
+            "id": str(event.get("id") or ""), "date": event.get("date"),
+            "home": (home.get("team") or {}).get("displayName") or "Home",
+            "away": (away.get("team") or {}).get("displayName") or "Away",
+        })
+    selected = [item for item in selected if item["id"].isdigit()][:max_events]
+    inserted = updated = events_with_quotes = 0
+    failures = []
+    for index, event in enumerate(selected):
+        try:
+            odds_result = espn_league_event_odds(sport_category, league_code, event["id"])
+            quotes = normalize_espn_odds(
+                odds_result["data"], sport_category, event["id"], event["home"], event["away"],
+                event["date"], odds_result["checked_at"], league_code,
+            )
+            new_count, update_count = persist_market_odds(db, quotes)
+            inserted += new_count
+            updated += update_count
+            if quotes:
+                events_with_quotes += 1
+        except (ValueError, ProviderError) as exc:
+            failures.append({"event_id": event["id"], "reason": str(exc)})
+        if index < len(selected) - 1:
+            time.sleep(0.25)
+    return {
+        "sport": sport_category, "league": league_code,
+        "events_seen": len(events), "events_checked": len(selected),
+        "events_with_odds": events_with_quotes, "quotes_inserted": inserted,
+        "quotes_updated": updated, "failures": failures,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "note": "Only published provider quotes are saved. Missing or unsupported markets are not fabricated.",
+    }
+
+
 @app.get("/api/data/espn/{sport}/scoreboard")
 def get_espn_scoreboard(
     sport: str = Path(pattern="^(nfl|ncaab|nhl|mlb)$"),
