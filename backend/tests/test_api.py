@@ -1421,7 +1421,7 @@ def test_ncaab_stats_requires_valid_category_path(monkeypatch):
         return {}
     monkeypatch.setattr(data_sources, "_get_json", fake_json)
     data_sources.ncaa_basketball_data("stats", season=2026, stat_path="individual/20")
-    assert captured["url"].endswith("/stats/basketball-men/d1/2026/individual/20")
+    assert captured["url"].endswith("/stats/basketball-men/d1/current/individual/20")
     with pytest.raises(ValueError):
         data_sources.ncaa_basketball_data("stats", stat_path="../invalid")
 
