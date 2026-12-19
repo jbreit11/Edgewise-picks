@@ -36,6 +36,10 @@ def clean_database():
     yield
 
 
+def future_time(hours=2):
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+
+
 def sample_pick(**overrides):
     data = {
         "event": "Home vs Away",
@@ -44,10 +48,20 @@ def sample_pick(**overrides):
         "selection": "Home",
         "odds_american": -110,
         "tier": "Strong",
-        "event_start_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        "event_start_at": future_time(),
     }
     data.update(overrides)
     return data
+
+
+def sample_leg(event, odds, hours=2):
+    return {
+        "event": event,
+        "sport": "Basketball",
+        "selection": f"{event} to win",
+        "odds_american": odds,
+        "event_start_at": future_time(hours),
+    }
 
 
 def test_health_check():
@@ -90,4 +104,85 @@ def test_cannot_settle_before_event_start_or_twice():
     settled = client.post(f"/api/picks/{pick_id}/settle", json={"result": "win"})
     assert settled.status_code == 200
     duplicate = client.post(f"/api/picks/{pick_id}/settle", json={"result": "loss"})
+    assert duplicate.status_code == 409
+
+
+def test_create_favorites_parlay_supports_heavy_favorites_and_calculates_odds():
+    payload = {
+        "category": "favorites",
+        "stake": 10,
+        "legs": [sample_leg("Huge favorite", -5000), sample_leg("Favorite", -200)],
+    }
+    response = client.post("/api/parlays/moneyline", json=payload)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["category"] == "favorites"
+    assert data["stake"] == 10
+    assert data["combined_odds_american"] < 0
+    assert len(data["legs"]) == 2
+    assert client.get("/api/parlays/moneyline").json()[0]["id"] == data["id"]
+
+
+def test_create_underdog_parlay_supports_up_to_three_legs():
+    payload = {
+        "category": "underdogs",
+        "stake": 5,
+        "legs": [
+            sample_leg("Dog A", 150),
+            sample_leg("Dog B", 200),
+            sample_leg("Dog C", 300),
+        ],
+    }
+    response = client.post("/api/parlays/moneyline", json=payload)
+    assert response.status_code == 201
+    assert response.json()["combined_odds_american"] > 0
+    assert len(response.json()["legs"]) == 3
+
+
+def test_parlay_category_rejects_wrong_leg_count_and_wrong_odds_type():
+    too_many = {
+        "category": "underdogs",
+        "stake": 10,
+        "legs": [sample_leg(f"Dog {i}", 150) for i in range(4)],
+    }
+    assert client.post("/api/parlays/moneyline", json=too_many).status_code == 422
+
+    wrong_type = {
+        "category": "favorites",
+        "stake": 10,
+        "legs": [sample_leg("Not a favorite", 150)],
+    }
+    assert client.post("/api/parlays/moneyline", json=wrong_type).status_code == 422
+
+
+def test_parlay_rejects_leg_that_has_already_started():
+    payload = {
+        "category": "favorites",
+        "stake": 10,
+        "legs": [sample_leg("Started game", -150, hours=-1)],
+    }
+    assert client.post("/api/parlays/moneyline", json=payload).status_code == 400
+
+
+def test_parlay_settlement_waits_for_first_game_and_prevents_duplicate():
+    response = client.post("/api/parlays/moneyline", json={
+        "category": "favorites",
+        "stake": 10,
+        "legs": [sample_leg("Game A", -150), sample_leg("Game B", -200, hours=3)],
+    })
+    parlay_id = response.json()["id"]
+    early = client.post(f"/api/parlays/moneyline/{parlay_id}/settle", json={"result": "win"})
+    assert early.status_code == 400
+
+    from app.models import MoneylineParlay
+    db = TestingSessionLocal()
+    parlay = db.get(MoneylineParlay, parlay_id)
+    parlay.event_start_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+    db.close()
+
+    settled = client.post(f"/api/parlays/moneyline/{parlay_id}/settle", json={"result": "win"})
+    assert settled.status_code == 200
+    assert settled.json()["result"] == "win"
+    duplicate = client.post(f"/api/parlays/moneyline/{parlay_id}/settle", json={"result": "loss"})
     assert duplicate.status_code == 409
