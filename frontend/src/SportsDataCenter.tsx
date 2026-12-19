@@ -10,6 +10,7 @@ type Game = {
 };
 type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
 type QuoteComparison = { key: string; market: string; line: number | null; best: { selection: string; bookmaker: string; odds: number; line: number | null }[]; noVig: { bookmaker: string; selections: { selection: string; probability: number }[]; overround: number }[] };
+type OddsQualityRow = { sport: string; league: string; market_type: string; bookmaker: string; quotes_stored: number; events_covered: number; oldest_quote_at: string; newest_quote_at: string; newest_quote_age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale' };
 type OddsMovement = { market_type: string; market_name: string; selection: string; bookmaker: string; opening_line_value: number | null; line_value: number | null; opening_odds_american: number; current_odds_american: number; opening_observed_at: string; latest_observed_at: string; snapshots: number; price_changed: boolean; line_changed: boolean };
 type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
 type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
@@ -199,6 +200,9 @@ export default function SportsDataCenter() {
   const [games, setGames] = useState<Game[]>([]);
   const [quotes, setQuotes] = useState<Record<string, Quote[]>>({});
   const [movements, setMovements] = useState<Record<string, OddsMovement[]>>({});
+  const [oddsQuality, setOddsQuality] = useState<OddsQualityRow[] | null>(null);
+  const [oddsQualityLoading, setOddsQualityLoading] = useState(false);
+  const [oddsQualityError, setOddsQualityError] = useState('');
   const [movementLoading, setMovementLoading] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState<string | null>(null);
@@ -283,6 +287,18 @@ export default function SportsDataCenter() {
     finally { setQualityLoading(false); }
   }
 
+  async function loadOddsQuality() {
+    if (!API_BASE) { setOddsQualityError('The backend must be hosted before odds-health checks can run.'); return; }
+    setOddsQualityLoading(true); setOddsQualityError('');
+    try {
+      const response = await fetch(API_BASE + '/api/odds/quality?sport=nfl&freshness_seconds=900');
+      if (!response.ok) throw new Error('Odds-health request failed (' + response.status + ').');
+      const payload = await response.json();
+      setOddsQuality(Array.isArray(payload.groups) ? payload.groups : []);
+    } catch (err) { setOddsQualityError(err instanceof Error ? err.message : 'Could not load odds health.'); }
+    finally { setOddsQualityLoading(false); }
+  }
+
   async function loadScoreboard() {
     if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
     setLoading(true); setError(''); setMessage(''); setQuotes({});
@@ -337,6 +353,19 @@ export default function SportsDataCenter() {
   return <section className="panel sports-data">
     <div className="panelhead"><h2>Sports data center</h2><span className="data-source-label">{source === 'espn' ? 'ESPN public feed' : 'SportAPI global feed'}</span></div>
     <p className="muted">Explore US and international leagues, then check whatever odds the data source actually publishes. Coverage and prices vary by competition.</p>
+    <div className="panel odds-health-panel">
+      <div className="panelhead"><div><h3>NFL odds feed health</h3><p className="muted smallnote">Checks the newest stored quote per bookmaker and market. Fresh means updated within 15 minutes.</p></div>
+        <button type="button" onClick={loadOddsQuality} disabled={oddsQualityLoading}>{oddsQualityLoading ? 'Checking…' : 'Check odds freshness'}</button>
+      </div>
+      {oddsQualityError && <p className="error">{oddsQualityError}</p>}
+      {oddsQuality && (oddsQuality.length ? <div className="tablewrap"><table><thead><tr><th>Status</th><th>Book</th><th>Market</th><th>Events</th><th>Quotes</th><th>Newest quote age</th></tr></thead><tbody>
+        {oddsQuality.map((row, index) => <tr key={row.bookmaker + row.market_type + index}>
+          <td><span className={row.freshness === 'fresh' ? 'status-good' : 'status-warning'}>{row.freshness.toUpperCase()}</span></td>
+          <td>{row.bookmaker}</td><td>{row.market_type}</td><td>{row.events_covered}</td><td>{row.quotes_stored}</td>
+          <td>{row.newest_quote_age_seconds < 3600 ? Math.floor(row.newest_quote_age_seconds / 60) + ' min' : (row.newest_quote_age_seconds / 3600).toFixed(1) + ' hr'}</td>
+        </tr>)}
+      </tbody></table></div> : <p className="muted smallnote">No NFL bookmaker quotes are stored yet. This is a coverage warning, not evidence that a book has no available lines.</p>)}
+    </div>
     <div className="sports-controls">
       <label>Data source<select value={source} onChange={e => {setSource(e.target.value as DataSource); setGames([]); setQuotes({});}}>
         <option value="espn">ESPN (available odds)</option><option value="sportapi">SportAPI (scores and stats)</option>
