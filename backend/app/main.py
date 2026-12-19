@@ -1384,26 +1384,44 @@ def get_player_prop_baseline(
                 workload_row.event_key, float(workload_row.value_number)
             )
         workload_signals = {}
-        for metric_name in workload_candidates:
-            metric_values = [
-                workload_by_metric[metric_name][row.event_key]
-                for row in games if row.event_key in workload_by_metric.get(metric_name, {})
+        recent_game_window = games[:5]
+        previous_game_window = games[5:10]
+        minimum_comparison_games = 3
+
+        def workload_window_values(metric_name, game_window):
+            metric_values = workload_by_metric.get(metric_name, {})
+            return [
+                metric_values[row.event_key]
+                for row in game_window
+                if row.event_key in metric_values
             ]
+
+        for metric_name in workload_candidates:
+            metric_values = workload_by_metric.get(metric_name, {})
             if not metric_values:
                 continue
-            recent_values = metric_values[:5]
-            previous_values = metric_values[5:10]
-            recent_average = sum(recent_values) / len(recent_values)
+            recent_values = workload_window_values(metric_name, recent_game_window)
+            previous_values = workload_window_values(metric_name, previous_game_window)
+            recent_average = sum(recent_values) / len(recent_values) if recent_values else None
             previous_average = sum(previous_values) / len(previous_values) if previous_values else None
+            comparison_ready = (
+                len(recent_values) >= minimum_comparison_games
+                and len(previous_values) >= minimum_comparison_games
+            )
+            difference = recent_average - previous_average if comparison_ready else None
             workload_signals[metric_name] = {
                 "games_with_data": len(metric_values),
-                "last_5_average": round(recent_average, 3),
+                "recent_window_games_with_data": len(recent_values),
+                "previous_window_games_with_data": len(previous_values),
+                "last_5_average": round(recent_average, 3) if recent_average is not None else None,
                 "previous_5_average": round(previous_average, 3) if previous_average is not None else None,
-                "difference": round(recent_average - previous_average, 3) if previous_average is not None else None,
-                "direction": "up" if previous_average is not None and recent_average > previous_average
-                    else "down" if previous_average is not None and recent_average < previous_average
-                    else "flat" if previous_average is not None else None,
-                "note": "Historical per-game workload signal; metrics are not interchangeable and are not a projection.",
+                "difference": round(difference, 3) if difference is not None else None,
+                "direction": "up" if difference is not None and difference > 0
+                    else "down" if difference is not None and difference < 0
+                    else "flat" if difference is not None else None,
+                "comparison_ready": comparison_ready,
+                "minimum_comparison_games_per_window": minimum_comparison_games,
+                "note": "Averages use the actual most-recent and preceding five-game windows; trend is withheld unless each window has at least three observations. Historical workload only, not a projection.",
             }
         available_workload = [
             metric_name for metric_name in workload_candidates
@@ -1414,26 +1432,29 @@ def get_player_prop_baseline(
                 available_workload,
                 key=lambda metric_name: len(workload_by_metric[metric_name]),
             )
-            workload_values = [
-                workload_by_metric[workload_metric][row.event_key]
-                for row in games if row.event_key in workload_by_metric[workload_metric]
-            ]
-            recent_workload = workload_values[:5]
-            previous_workload = workload_values[5:10]
+            recent_workload = workload_window_values(workload_metric, recent_game_window)
+            previous_workload = workload_window_values(workload_metric, previous_game_window)
             recent_workload_average = sum(recent_workload) / len(recent_workload) if recent_workload else None
             previous_workload_average = sum(previous_workload) / len(previous_workload) if previous_workload else None
+            comparison_ready = (
+                len(recent_workload) >= minimum_comparison_games
+                and len(previous_workload) >= minimum_comparison_games
+            )
+            difference = recent_workload_average - previous_workload_average if comparison_ready else None
             workload = {
                 "metric": workload_metric,
-                "games_with_data": len(workload_values),
+                "games_with_data": len(workload_by_metric[workload_metric]),
+                "recent_window_games_with_data": len(recent_workload),
+                "previous_window_games_with_data": len(previous_workload),
                 "last_5_average": round(recent_workload_average, 3) if recent_workload_average is not None else None,
                 "previous_5_average": round(previous_workload_average, 3) if previous_workload_average is not None else None,
-                "difference": round(recent_workload_average - previous_workload_average, 3)
-                    if recent_workload_average is not None and previous_workload_average is not None else None,
-                "direction": "up" if recent_workload_average is not None and previous_workload_average is not None and recent_workload_average > previous_workload_average
-                    else "down" if recent_workload_average is not None and previous_workload_average is not None and recent_workload_average < previous_workload_average
-                    else "flat" if recent_workload_average is not None and previous_workload_average is not None
-                    else None,
-                "note": "Workload is descriptive context, not a projection. Coverage depends on the sport and source.",
+                "difference": round(difference, 3) if difference is not None else None,
+                "direction": "up" if difference is not None and difference > 0
+                    else "down" if difference is not None and difference < 0
+                    else "flat" if difference is not None else None,
+                "comparison_ready": comparison_ready,
+                "minimum_comparison_games_per_window": minimum_comparison_games,
+                "note": "Workload is descriptive context, not a projection. Trend requires at least three observations in each actual five-game window; coverage depends on sport and source.",
             }
 
     def summarize(sample):
