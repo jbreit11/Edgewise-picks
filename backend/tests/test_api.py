@@ -1816,6 +1816,16 @@ def test_ncaab_stats_normalizer_handles_team_and_individual_rows():
     assert ranked_players["context"]["source_stat_label"] == "Rebounds Per Game"
     assert ranked_players["metric"] == "rebounds_per_game"
 
+    percentage = data_sources.normalize_ncaab_stats({
+        "players": [{
+            "playerId": 46, "playerName": "Accurate Shooter",
+            "statName": "Three Point Percentage", "statValue": "38.7%",
+        }]
+    }, "individual/8", 2026)[0]
+    assert percentage["metric"] == "three_point_percentage"
+    assert percentage["value_number"] == 38.7
+    assert percentage["unit"] == "%"
+
 
 def test_ncaab_stats_refresh_requires_category_and_stores_rows(monkeypatch):
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
