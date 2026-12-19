@@ -118,6 +118,11 @@ jobs:
             exit 0
           fi
           GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('UTC')).date().isoformat())")
+          for SPORT in soccer basketball hockey; do
+            curl --fail --silent --show-error --retry 1 --max-time 120 \\
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \\
+              "$EDGEWISE_API_URL/api/data/sportapi/$SPORT/scoreboard/refresh?date=$GAME_DATE&tz=America%2FChicago" || echo "SportAPI $SPORT refresh skipped or unavailable"
+          done
           for LEAGUE in eng.2 eng.3 eng.4 esp.2 ger.2 ita.2 fra.2 ned.2 sco.2 por.1 bra.1 arg.1 mex.1 uefa.champions uefa.europa; do
             curl --fail --silent --show-error --retry 1 --max-time 90 \
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
