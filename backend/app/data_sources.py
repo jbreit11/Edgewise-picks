@@ -330,7 +330,7 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     items = payload.get("items", []) if isinstance(payload, dict) else []
     league_name = league_code or ESPN_LEAGUES[sport][1]
-    event_key = f"espn:{sport}:{league_name}:{event_id}"
+    event_key = f"espn:{sport}:{event_id}" if league_code is None else f"espn:{sport}:{league_name}:{event_id}"
     rows = []
     for item in items:
         if not isinstance(item, dict):
