@@ -1068,7 +1068,25 @@ def get_player_prop_baseline(
         if (row.context or {}).get("stat_scope") != "game" or row.value_number is None:
             continue
         by_event.setdefault(row.event_key, row)
-    games = sorted(by_event.values(), key=lambda row: (as_utc(row.observed_at), row.id), reverse=True)[:limit]
+    def game_sort_timestamp(row):
+        # Prefer the event's actual start, then the provider's game-date context.
+        # observed_at is only a fallback because feeds can backfill old games later.
+        if row.event_start_at is not None:
+            return as_utc(row.event_start_at).timestamp()
+        context = row.context or {}
+        raw_game_date = context.get("game_date") or context.get("game_date_utc")
+        if raw_game_date:
+            try:
+                parsed = datetime.fromisoformat(str(raw_game_date).replace("Z", "+00:00"))
+                return as_utc(parsed).timestamp()
+            except ValueError:
+                try:
+                    return datetime.combine(date.fromisoformat(str(raw_game_date)), datetime.min.time(), tzinfo=timezone.utc).timestamp()
+                except ValueError:
+                    pass
+        return as_utc(row.observed_at).timestamp()
+
+    games = sorted(by_event.values(), key=lambda row: (game_sort_timestamp(row), row.id), reverse=True)[:limit]
     values = [float(row.value_number) for row in games]
     def summarize(sample):
         if not sample:
