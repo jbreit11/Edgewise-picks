@@ -1529,6 +1529,41 @@ def test_nfl_snap_count_refresh_maps_pfr_ids_to_gsis_and_attaches_game_context(m
     db.close()
 
 
+def test_nfl_prop_baseline_includes_latest_injury_and_depth_chart_context():
+    from app.models import DataObservation
+    with TestingSessionLocal() as db:
+        db.add_all([
+            DataObservation(
+                sport="nfl", league="NFL", entity_type="player", entity_id="nfl-prop-1",
+                entity_name="Example Receiver", metric="injury_status", value_text="Questionable",
+                source="nflverse", source_record_id="nfl-injury-1", event_key="",
+                observed_at=datetime(2026, 12, 18, tzinfo=timezone.utc), context={"week": "16"},
+            ),
+            DataObservation(
+                sport="nfl", league="NFL", entity_type="player", entity_id="nfl-prop-1",
+                entity_name="Example Receiver", metric="practice_status", value_text="Limited",
+                source="nflverse", source_record_id="nfl-practice-1", event_key="",
+                observed_at=datetime(2026, 12, 19, tzinfo=timezone.utc), context={"week": "16"},
+            ),
+            DataObservation(
+                sport="nfl", league="NFL", entity_type="player", entity_id="nfl-prop-1",
+                entity_name="Example Receiver", metric="depth_chart_position", value_text="WR1",
+                source="nflverse", source_record_id="nfl-depth-1", event_key="",
+                observed_at=datetime(2026, 12, 19, 1, tzinfo=timezone.utc), context={"week": "16"},
+            ),
+        ])
+        db.commit()
+    response = client.get(
+        "/api/data/players/nfl-prop-1/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards"},
+    )
+    assert response.status_code == 200
+    availability = response.json()["player_availability"]
+    assert availability["injury_status"]["value"] == "Questionable"
+    assert availability["practice_status"]["value"] == "Limited"
+    assert availability["depth_chart_position"]["value"] == "WR1"
+
+
 def test_nfl_snap_counts_normalize_player_workload_metrics():
     rows = data_sources.normalize_nfl_rows("snap_counts", [{
         "pfr_player_id": "pfr-123", "player": "Example Receiver", "position": "WR",
