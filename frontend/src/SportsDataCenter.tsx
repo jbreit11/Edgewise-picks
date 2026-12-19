@@ -1,30 +1,68 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
-type Sport = 'nfl' | 'ncaab' | 'nhl';
+type League = { sport: 'football' | 'basketball' | 'hockey' | 'baseball' | 'soccer'; code: string; label: string; group: string };
 type Game = {
-  id: string;
-  name: string;
-  date?: string;
+  id: string; name: string; date?: string;
   home: { name: string; abbreviation: string; score?: string };
   away: { name: string; abbreviation: string; score?: string };
   status: string;
 };
-type Quote = {
-  market_type: string;
-  market_name: string;
-  selection: string;
-  line_value: number | null;
-  odds_american: number;
-  bookmaker: string;
-};
+type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const LEAGUES: League[] = [
+  {sport:'football',code:'nfl',label:'NFL',group:'American football'},
+  {sport:'football',code:'college-football',label:'NCAA football',group:'American football'},
+  {sport:'football',code:'cfl',label:'Canadian Football League',group:'American football'},
+  {sport:'basketball',code:'mens-college-basketball',label:'NCAA men',group:'Basketball'},
+  {sport:'basketball',code:'womens-college-basketball',label:'NCAA women',group:'Basketball'},
+  {sport:'basketball',code:'nba',label:'NBA',group:'Basketball'},
+  {sport:'basketball',code:'wnba',label:'WNBA',group:'Basketball'},
+  {sport:'basketball',code:'euroleague',label:'EuroLeague',group:'Basketball'},
+  {sport:'basketball',code:'acb',label:'Spain ACB',group:'Basketball'},
+  {sport:'basketball',code:'nbl',label:'Australia NBL',group:'Basketball'},
+  {sport:'hockey',code:'nhl',label:'NHL',group:'Hockey'},
+  {sport:'hockey',code:'ahl',label:'AHL',group:'Hockey'},
+  {sport:'hockey',code:'pwhl',label:'PWHL',group:'Hockey'},
+  {sport:'hockey',code:'mens-college-hockey',label:'NCAA men',group:'Hockey'},
+  {sport:'baseball',code:'mlb',label:'MLB',group:'Baseball'},
+  {sport:'baseball',code:'college-baseball',label:'NCAA baseball',group:'Baseball'},
+  {sport:'baseball',code:'kbo',label:'Korea KBO',group:'Baseball'},
+  {sport:'soccer',code:'all',label:'All ESPN-covered soccer',group:'International soccer'},
+  {sport:'soccer',code:'eng.1',label:'England Premier League',group:'International soccer'},
+  {sport:'soccer',code:'eng.2',label:'England Championship',group:'International soccer'},
+  {sport:'soccer',code:'eng.3',label:'England League One',group:'International soccer'},
+  {sport:'soccer',code:'eng.4',label:'England League Two',group:'International soccer'},
+  {sport:'soccer',code:'esp.1',label:'Spain La Liga',group:'International soccer'},
+  {sport:'soccer',code:'esp.2',label:'Spain Segunda',group:'International soccer'},
+  {sport:'soccer',code:'ger.1',label:'Germany Bundesliga',group:'International soccer'},
+  {sport:'soccer',code:'ger.2',label:'Germany 2. Bundesliga',group:'International soccer'},
+  {sport:'soccer',code:'ita.1',label:'Italy Serie A',group:'International soccer'},
+  {sport:'soccer',code:'ita.2',label:'Italy Serie B',group:'International soccer'},
+  {sport:'soccer',code:'fra.1',label:'France Ligue 1',group:'International soccer'},
+  {sport:'soccer',code:'fra.2',label:'France Ligue 2',group:'International soccer'},
+  {sport:'soccer',code:'ned.1',label:'Netherlands Eredivisie',group:'International soccer'},
+  {sport:'soccer',code:'ned.2',label:'Netherlands Eerste Divisie',group:'International soccer'},
+  {sport:'soccer',code:'sco.1',label:'Scotland Premiership',group:'International soccer'},
+  {sport:'soccer',code:'sco.2',label:'Scotland Championship',group:'International soccer'},
+  {sport:'soccer',code:'por.1',label:'Portugal Primeira Liga',group:'International soccer'},
+  {sport:'soccer',code:'bra.1',label:'Brazil Serie A',group:'International soccer'},
+  {sport:'soccer',code:'arg.1',label:'Argentina Primera',group:'International soccer'},
+  {sport:'soccer',code:'mex.1',label:'Mexico Liga MX',group:'International soccer'},
+  {sport:'soccer',code:'usa.1',label:'MLS',group:'International soccer'},
+  {sport:'soccer',code:'usa.nwsl',label:'NWSL',group:'International soccer'},
+  {sport:'soccer',code:'uefa.champions',label:'UEFA Champions League',group:'International soccer'},
+  {sport:'soccer',code:'uefa.europa',label:'UEFA Europa League',group:'International soccer'},
+  {sport:'soccer',code:'uefa.europa.conf',label:'UEFA Conference League',group:'International soccer'},
+  {sport:'soccer',code:'uefa.wchampions',label:'Women Champions League',group:'International soccer'},
+  {sport:'soccer',code:'conmebol.libertadores',label:'Copa Libertadores',group:'International soccer'},
+  {sport:'soccer',code:'fifa.world',label:'FIFA World Cup',group:'International soccer'},
+];
 
 function localDate() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
-
 function extractGames(payload: any): Game[] {
   const events = Array.isArray(payload?.data?.events) ? payload.data.events : [];
   return events.map((event: any) => {
@@ -37,19 +75,15 @@ function extractGames(payload: any): Game[] {
       abbreviation: entry.team?.abbreviation || entry.abbreviation || '',
       score: entry.score,
     });
-    return {
-      id: String(event.id || ''),
-      name: event.name || event.shortName || 'Scheduled game',
-      date: event.date,
-      home: teamInfo(home),
-      away: teamInfo(away),
-      status: competition.status?.type?.shortDetail || event.status?.type?.shortDetail || event.status?.type?.description || 'Scheduled',
-    };
+    return { id: String(event.id || ''), name: event.name || event.shortName || 'Scheduled game',
+      date: event.date, home: teamInfo(home), away: teamInfo(away),
+      status: competition.status?.type?.shortDetail || event.status?.type?.shortDetail || event.status?.type?.description || 'Scheduled' };
   }).filter((game: Game) => game.id && (game.home.name !== 'Unknown' || game.away.name !== 'Unknown'));
 }
 
 export default function SportsDataCenter() {
-  const [sport, setSport] = useState<Sport>('nfl');
+  const [leagueKey, setLeagueKey] = useState('football:nfl');
+  const league = useMemo(() => LEAGUES.find(item => `${item.sport}:${item.code}` === leagueKey) || LEAGUES[0], [leagueKey]);
   const [date, setDate] = useState(localDate);
   const [games, setGames] = useState<Game[]>([]);
   const [quotes, setQuotes] = useState<Record<string, Quote[]>>({});
@@ -59,64 +93,48 @@ export default function SportsDataCenter() {
   const [message, setMessage] = useState('');
 
   async function loadScoreboard() {
-    if (!API_BASE) {
-      setError('The sports-data backend has not been connected to the app yet. It needs to be hosted and its address added as VITE_API_BASE_URL.');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    setMessage('');
-    setQuotes({});
+    if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
+    setLoading(true); setError(''); setMessage(''); setQuotes({});
     try {
-      const response = await fetch(`${API_BASE}/api/data/espn/${sport}/scoreboard?date=${encodeURIComponent(date)}`);
-      if (!response.ok) throw new Error(`Scoreboard request failed (${response.status}).`);
-      const payload = await response.json();
-      const found = extractGames(payload);
+      const response = await fetch(`${API_BASE}/api/data/espn/${league.sport}/${league.code}/scoreboard?date=${encodeURIComponent(date)}`);
+      if (!response.ok) throw new Error(`Scoreboard request failed (${response.status}). This league may not be covered by ESPN's public feed.`);
+      const found = extractGames(await response.json());
       setGames(found);
-      setMessage(found.length ? `Loaded ${found.length} games from ESPN's public feed.` : 'No games were returned for this sport and date.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the scoreboard.');
-    } finally {
-      setLoading(false);
-    }
+      setMessage(found.length ? `Loaded ${found.length} games for ${league.label}.` : `No games returned for ${league.label} on this date.`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not load the scoreboard.'); }
+    finally { setLoading(false); }
   }
 
   async function loadOdds(game: Game) {
     if (!API_BASE) return;
-    setLoadingOdds(game.id);
-    setError('');
+    setLoadingOdds(game.id); setError('');
     try {
-      const params = new URLSearchParams({
-        home_team: game.home.abbreviation || game.home.name,
-        away_team: game.away.abbreviation || game.away.name,
-      });
+      const params = new URLSearchParams({home_team: game.home.abbreviation || game.home.name, away_team: game.away.abbreviation || game.away.name});
       if (game.date) params.set('event_start_at', game.date);
-      const response = await fetch(`${API_BASE}/api/data/espn/${sport}/odds/${game.id}?${params.toString()}`);
-      if (!response.ok) throw new Error(`Odds request failed (${response.status}).`);
+      const response = await fetch(`${API_BASE}/api/data/espn/${league.sport}/${league.code}/odds/${game.id}?${params.toString()}`);
+      if (!response.ok) throw new Error(`Odds request failed (${response.status}). The provider may not publish lines for this competition.`);
       const payload = await response.json();
       const found = Array.isArray(payload.normalized_quotes) ? payload.normalized_quotes : [];
-      setQuotes(old => ({ ...old, [game.id]: found }));
-      if (!found.length) setMessage('ESPN did not return usable American-odds markets for that game.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load odds for this game.');
-    } finally {
-      setLoadingOdds(null);
-    }
+      setQuotes(old => ({...old, [game.id]: found}));
+      if (!found.length) setMessage('No usable odds were returned for this event. Edgewise will not invent a line.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not load odds for this game.'); }
+    finally { setLoadingOdds(null); }
   }
 
+  const groups = [...new Set(LEAGUES.map(item => item.group))];
   return <section className="panel sports-data">
-    <div className="panelhead"><h2>Live sports data</h2><span className="data-source-label">ESPN public feed</span></div>
-    <p className="muted">Check schedules and scores, then pull available moneylines, spreads and totals. Lines are not guaranteed for every game.</p>
+    <div className="panelhead"><h2>Sports data center</h2><span className="data-source-label">Multi-league public feeds</span></div>
+    <p className="muted">Explore US and international leagues, then check whatever odds the data source actually publishes. Coverage and prices vary by competition.</p>
     <div className="sports-controls">
-      <label>Sport<select value={sport} onChange={e => { setSport(e.target.value as Sport); setGames([]); setQuotes({}); }}>
-        <option value="nfl">NFL</option><option value="ncaab">NCAAB</option><option value="nhl">NHL</option>
+      <label>League<select value={leagueKey} onChange={e => {setLeagueKey(e.target.value); setGames([]); setQuotes({});}}>
+        {groups.map(group => <optgroup key={group} label={group}>{LEAGUES.filter(item => item.group === group).map(item => <option key={item.sport + ':' + item.code} value={item.sport + ':' + item.code}>{item.label}</option>)}</optgroup>)}
       </select></label>
       <label>Game date<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label>
       <button type="button" className="primary" disabled={loading} onClick={loadScoreboard}>{loading ? 'Loading…' : 'Load games'}</button>
     </div>
     {error && <p className="error">{error}</p>}
     {message && <p className="muted smallnote">{message}</p>}
-    {!games.length && !error && <p className="data-empty">Choose a sport and load its games. The live connection appears after the backend is hosted and connected.</p>}
+    {!games.length && !error && <p className="data-empty">Choose a league and load its games. The live connection appears after the backend is hosted and connected.</p>}
     <div className="sports-games">
       {games.map(game => <article className="sports-game" key={game.id}>
         <div className="sports-game-top"><strong>{game.away.name} at {game.home.name}</strong><span className="status">{game.status}</span></div>
@@ -129,6 +147,6 @@ export default function SportsDataCenter() {
         </div>}
       </article>)}
     </div>
-    <p className="backtest-note">ESPN's endpoints are public but undocumented. Data availability, odds providers and reuse rights are not guaranteed. This is a research feed, not yet a verified production sportsbook feed.</p>
+    <p className="backtest-note">These are public, mostly undocumented feeds, not guaranteed commercial sportsbook APIs. A league appearing here does not guarantee that ESPN returns fixtures or bookmaker prices for it. Check source coverage and terms before relying on any feed.</p>
   </section>;
 }
