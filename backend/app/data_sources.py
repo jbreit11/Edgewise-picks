@@ -504,26 +504,43 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
         spread_details = str(item.get("details") or "")
         spread_match = re.search(r"^(.+?)\s+([+-]?\d+(?:\.\d+)?)$", spread_details.strip())
         spread_value = item.get("spread")
-        if spread_match and spread_value is not None:
-            favored_label = spread_match.group(1).strip().lower()
-            favored_line = float(spread_match.group(2))
-            home_key, away_key = home_team.lower(), away_team.lower()
-            if home_key in favored_label or favored_label in home_key:
-                home_line, away_line = favored_line, -favored_line
-            elif away_key in favored_label or favored_label in away_key:
-                away_line, home_line = favored_line, -favored_line
-            else:
-                home_line = away_line = None
-            if home_line is not None:
-                for selection, line, price in (
-                    (home_team, home_line, _american_price(home_odds.get("spreadOdds"))),
-                    (away_team, away_line, _american_price(away_odds.get("spreadOdds"))),
-                ):
-                    if price is not None:
-                        rows.append(_espn_odds_row(
-                            sport, event_key, event_start_at, "spread", "Point Spread",
-                            selection, line, price, bookmaker, timestamp, league_name,
-                        ))
+        if spread_value is not None:
+            favored_label = spread_match.group(1).strip().lower() if spread_match else ""
+            try:
+                parsed_spread = float(spread_match.group(2)) if spread_match else abs(float(spread_value))
+            except (TypeError, ValueError):
+                parsed_spread = None
+            if parsed_spread is not None and math.isfinite(parsed_spread):
+                # Prefer explicit provider favorite flags: ESPN's details string may use
+                # abbreviations while the caller supplies full team names.
+                home_favorite = home_odds.get("favorite") is True
+                away_favorite = away_odds.get("favorite") is True
+                if home_favorite != away_favorite:
+                    favorite_side = "home" if home_favorite else "away"
+                else:
+                    home_key, away_key = home_team.lower(), away_team.lower()
+                    if favored_label and (home_key in favored_label or favored_label in home_key):
+                        favorite_side = "home"
+                    elif favored_label and (away_key in favored_label or favored_label in away_key):
+                        favorite_side = "away"
+                    else:
+                        favorite_side = None
+                if favorite_side == "home":
+                    home_line, away_line = -abs(parsed_spread), abs(parsed_spread)
+                elif favorite_side == "away":
+                    away_line, home_line = -abs(parsed_spread), abs(parsed_spread)
+                else:
+                    home_line = away_line = None
+                if home_line is not None:
+                    for selection, line, price in (
+                        (home_team, home_line, _american_price(home_odds.get("spreadOdds"))),
+                        (away_team, away_line, _american_price(away_odds.get("spreadOdds"))),
+                    ):
+                        if price is not None:
+                            rows.append(_espn_odds_row(
+                                sport, event_key, event_start_at, "spread", "Point Spread",
+                                selection, line, price, bookmaker, timestamp, league_name,
+                            ))
         total = item.get("overUnder")
         if total is not None:
             try:
