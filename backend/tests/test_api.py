@@ -2542,3 +2542,68 @@ def test_espn_spread_normalizer_uses_line_from_details_when_numeric_spread_missi
     )
     spreads = {row["selection"]: row["line_value"] for row in rows if row["market_type"] == "spread"}
     assert spreads == {"Home FC": 2.5, "Away FC": -2.5}
+
+
+def test_espn_soccer_odds_normalizer_extracts_three_way_draw_price():
+    payload = {"items": [{
+        "provider": {"name": "Example Book"},
+        "homeTeamOdds": {"moneyLine": 125},
+        "awayTeamOdds": {"moneyLine": 210},
+        "drawOdds": {"moneyLine": 240},
+    }]}
+    rows = data_sources.normalize_espn_odds(
+        payload, "soccer", "401777", "Home FC", "Away FC",
+        league_code="eng.1",
+    )
+    moneyline = {row["selection"]: row["odds_american"] for row in rows if row["market_type"] == "moneyline"}
+    assert moneyline == {"Home FC": 125, "Away FC": 210, "Draw": 240}
+
+
+@pytest.mark.parametrize(
+    ("home_score", "away_score", "expected"),
+    [(1, 1, "win"), (2, 1, "loss")],
+)
+def test_settle_market_history_treats_soccer_draw_as_third_outcome(monkeypatch, home_score, away_score, expected):
+    from app.models import DataObservation, HistoricalMarketOutcome, MarketOddsSnapshot
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    start = datetime.now(timezone.utc) - timedelta(days=1)
+    event_key = "espn:soccer:eng.1:draw-test"
+    db = TestingSessionLocal()
+    db.add_all([
+        MarketOddsSnapshot(
+            event_key=event_key, sport="soccer", league="eng.1", event_start_at=start,
+            market_type="moneyline", market_name="Moneyline", selection="Draw",
+            line_value=None, odds_american=240, bookmaker="TestBook",
+            source="test", source_record_id="soccer-draw-price", snapshot_type="update",
+            observed_at=start - timedelta(hours=2),
+        ),
+        DataObservation(
+            sport="soccer", league="eng.1", event_key=event_key, event_start_at=start,
+            entity_type="event", entity_id="draw-test", entity_name="Home FC vs Away FC",
+            metric="game_status", value_text="Final", source="test",
+            source_record_id="soccer-draw-status", observed_at=start + timedelta(hours=3), context={},
+        ),
+        DataObservation(
+            sport="soccer", league="eng.1", event_key=event_key, event_start_at=start,
+            entity_type="team", entity_id="HOME", entity_name="Home FC",
+            metric="home_score", value_number=home_score, source="test",
+            source_record_id="soccer-draw-home", observed_at=start + timedelta(hours=3), context={},
+        ),
+        DataObservation(
+            sport="soccer", league="eng.1", event_key=event_key, event_start_at=start,
+            entity_type="team", entity_id="AWAY", entity_name="Away FC",
+            metric="away_score", value_number=away_score, source="test",
+            source_record_id="soccer-draw-away", observed_at=start + timedelta(hours=3), context={},
+        ),
+    ])
+    db.commit()
+    db.close()
+    response = client.post(
+        "/api/data/settle-market-history",
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    db = TestingSessionLocal()
+    outcome = db.query(HistoricalMarketOutcome).filter_by(event_key=event_key).one()
+    assert outcome.result == expected
+    db.close()
