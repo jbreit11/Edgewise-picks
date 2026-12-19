@@ -2852,6 +2852,7 @@ def test_settle_market_history_does_not_use_season_average_for_player_props(monk
     response = client.post("/api/data/settle-market-history", headers={"X-Import-Key": "edgewise-test-key"})
     assert response.status_code == 200
     assert response.json()["outcomes_created"] == 0
+    assert response.json()["player_props_skipped_missing_or_ambiguous_stat"] == 1
     db = TestingSessionLocal()
     assert db.query(HistoricalMarketOutcome).filter(HistoricalMarketOutcome.market_type == "player_prop").count() == 0
     db.close()
