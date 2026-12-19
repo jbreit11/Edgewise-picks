@@ -3774,6 +3774,22 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
                 source_record_id=record_id, snapshot_type="update",
                 observed_at=observed,
             ))
+        db.add_all([
+            MarketOddsSnapshot(
+                event_key="espn:nfl:nfl:odds-compare", sport="nfl", league="NFL",
+                event_start_at=observed + timedelta(days=1), market_type="spread",
+                market_name="Point Spread", selection="CHI", line_value=-3.5,
+                odds_american=-110, bookmaker="DraftKings", source="test",
+                source_record_id="spread-chi", snapshot_type="update", observed_at=observed,
+            ),
+            MarketOddsSnapshot(
+                event_key="espn:nfl:nfl:odds-compare", sport="nfl", league="NFL",
+                event_start_at=observed + timedelta(days=1), market_type="spread",
+                market_name="Point Spread", selection="GB", line_value=3.5,
+                odds_american=-110, bookmaker="DraftKings", source="test",
+                source_record_id="spread-gb", snapshot_type="update", observed_at=observed,
+            ),
+        ])
         db.commit()
 
     response = client.get("/api/odds/compare", params={
