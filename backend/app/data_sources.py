@@ -189,6 +189,130 @@ def nflverse_data(resource: str, season: int | None = None) -> dict:
     }
 
 
+
+def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None = None) -> list[dict]:
+    """Normalize NFL schedule, player stats, injuries and depth-chart CSV rows."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    output = []
+    for row_index, row in enumerate(rows):
+        season = row.get("season") or ""
+        week = row.get("week") or ""
+        game_id = row.get("game_id") or row.get("game_id") or ""
+        if resource == "schedules":
+            game_id = str(game_id or f"{season}:{week}:{row.get('away_team')}:{row.get('home_team')}")
+            event_key = f"nfl:{game_id}"
+            start = row.get("game_date") or row.get("gameday")
+            status = "final" if row.get("home_score") not in (None, "") and row.get("away_score") not in (None, "") else "scheduled"
+            output.append({
+                "sport": "nfl", "league": "NFL", "event_key": event_key,
+                "event_start_at": None, "entity_type": "event", "entity_id": game_id,
+                "entity_name": f"{row.get('away_team', '')} at {row.get('home_team', '')}",
+                "metric": "game_status", "value_number": None, "value_text": status,
+                "unit": "", "source": "nflverse", "source_record_id": f"{event_key}:status",
+                "observed_at": timestamp, "context": {"season": season, "week": week, "gameday": start},
+            })
+            for side in ("away", "home"):
+                team = row.get(f"{side}_team")
+                score = row.get(f"{side}_score")
+                if team and score not in (None, ""):
+                    try:
+                        numeric_score = float(score)
+                    except (TypeError, ValueError):
+                        continue
+                    output.append({
+                        "sport": "nfl", "league": "NFL", "event_key": event_key,
+                        "event_start_at": None, "entity_type": "team", "entity_id": str(team),
+                        "entity_name": str(team), "metric": f"{side}_score",
+                        "value_number": numeric_score, "value_text": None, "unit": "points",
+                        "source": "nflverse", "source_record_id": f"{event_key}:{side}_score",
+                        "observed_at": timestamp, "context": {"season": season, "week": week},
+                    })
+            continue
+        player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
+        player_name = str(row.get("full_name") or row.get("player_name") or "")
+        team = row.get("team") or row.get("recent_team") or ""
+        base_context = {"season": season, "week": week, "team": team, "position": row.get("position")}
+        if resource == "injuries":
+            for field in ("report_status", "practice_status", "game_status", "injury_type", "body_part"):
+                value = row.get(field)
+                if value not in (None, ""):
+                    output.append({
+                        "sport": "nfl", "league": "NFL", "event_key": "",
+                        "event_start_at": None, "entity_type": "player", "entity_id": player_id,
+                        "entity_name": player_name, "metric": "injury_status" if field in {"report_status", "game_status"} else field,
+                        "value_number": None, "value_text": str(value), "unit": "",
+                        "source": "nflverse", "source_record_id": f"{player_id}:{season}:{week}:{field}",
+                        "observed_at": timestamp, "context": base_context,
+                    })
+        elif resource == "depth_charts":
+            depth = row.get("depth_position") or row.get("depth_team") or row.get("depth")
+            if depth not in (None, ""):
+                output.append({
+                    "sport": "nfl", "league": "NFL", "event_key": "",
+                    "event_start_at": None, "entity_type": "player", "entity_id": player_id,
+                    "entity_name": player_name, "metric": "depth_chart_position",
+                    "value_number": None, "value_text": str(depth), "unit": "",
+                    "source": "nflverse", "source_record_id": f"{player_id}:{season}:{week}:depth",
+                    "observed_at": timestamp, "context": base_context,
+                })
+        elif resource == "player_stats":
+            excluded = {"season", "week", "player_id", "gsis_id", "pfr_id", "team", "recent_team", "position", "player_name", "player_display_name", "full_name", "opponent_team", "game_id", "season_type", "player_jersey_number"}
+            for metric, raw in row.items():
+                if metric in excluded or raw in (None, ""):
+                    continue
+                try:
+                    number = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if not number == number:
+                    continue
+                output.append({
+                    "sport": "nfl", "league": "NFL", "event_key": str(game_id),
+                    "event_start_at": None, "entity_type": "player", "entity_id": player_id,
+                    "entity_name": player_name, "metric": metric,
+                    "value_number": number, "value_text": None, "unit": "",
+                    "source": "nflverse", "source_record_id": f"{player_id}:{season}:{week}:{metric}",
+                    "observed_at": timestamp, "context": base_context,
+                })
+    return output
+
+
+def normalize_nhl_scoreboard(payload: dict, observed_at: str | None = None) -> list[dict]:
+    """Normalize NHL event states and home/away scores into observations."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    rows = []
+    for game in payload.get("games", []):
+        game_id = game.get("id")
+        if game_id is None:
+            continue
+        event_key = f"nhl:{game_id}"
+        start = game.get("startTimeUTC")
+        state = game.get("gameState") or game.get("gameScheduleState") or ""
+        rows.append({
+            "sport": "nhl", "league": "NHL", "event_key": event_key,
+            "event_start_at": start, "entity_type": "event", "entity_id": str(game_id),
+            "entity_name": f"{(game.get('awayTeam') or {}).get('name', {}).get('default', '')} at {(game.get('homeTeam') or {}).get('name', {}).get('default', '')}",
+            "metric": "game_status", "value_number": None, "value_text": str(state),
+            "unit": "", "source": "nhl_web_api", "source_record_id": f"{event_key}:status",
+            "observed_at": timestamp, "context": {"game_date": payload.get("currentDate")},
+        })
+        for side in ("away", "home"):
+            team = game.get(f"{side}Team") or {}
+            score = team.get("score")
+            abbrev = team.get("abbrev")
+            if score is None or not abbrev:
+                continue
+            rows.append({
+                "sport": "nhl", "league": "NHL", "event_key": event_key,
+                "event_start_at": start, "entity_type": "team", "entity_id": str(abbrev),
+                "entity_name": (team.get("name") or {}).get("default", str(abbrev)),
+                "metric": f"{side}_score", "value_number": float(score),
+                "value_text": None, "unit": "goals", "source": "nhl_web_api",
+                "source_record_id": f"{event_key}:{side}_score", "observed_at": timestamp,
+                "context": {"side": side, "game_status": state},
+            })
+    return rows
+
 def ncaa_basketball_data(resource: str, date_value: str | None = None, season: int | None = None) -> dict:
     """Fetch NCAA men's Division I basketball scores, schedules or rankings."""
     base = "https://ncaa-api.henrygd.me"
