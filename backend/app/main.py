@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 from itertools import combinations
 import secrets
+import math
 import os
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -150,7 +151,7 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
         expected_home = 1 / (1 + 10 ** ((away_rating - home_rating) / 400))
         actual_home = 1.0 if home_score > away_score else 0.0 if home_score < away_score else 0.5
         margin = abs(home_score - away_score)
-        margin_multiplier = 1.0 if margin == 0 else (2.2 / (abs(home_rating - away_rating) * 0.001 + 2.2)) * __import__("math").log(margin + 1)
+        margin_multiplier = 1.0 if margin == 0 else (2.2 / (abs(home_rating - away_rating) * 0.001 + 2.2)) * math.log(margin + 1)
         adjustment = k_factor * margin_multiplier * (actual_home - expected_home)
         ratings[home_id] = home_rating + adjustment
         ratings[away_id] = away_rating - adjustment
@@ -261,6 +262,77 @@ def get_team_ratings(
     result.update({"sport": sport, "checked_at": datetime.now(timezone.utc).isoformat(),
                    "source_observations": len(observations)})
     return result
+
+
+
+@app.get("/api/analysis/matchup")
+def analyze_matchup(
+    sport: str = Query(pattern="^(nfl|ncaab|nhl)$"),
+    home_team_id: str = Query(min_length=1, max_length=180),
+    away_team_id: str = Query(min_length=1, max_length=180),
+    home_odds_american: int | None = Query(default=None),
+    away_odds_american: int | None = Query(default=None),
+    minimum_games: int = Query(default=5, ge=1, le=30),
+    db: Session = Depends(get_db),
+):
+    """Estimate matchup probabilities from Elo; only assess market edge with both prices."""
+    if home_team_id == away_team_id:
+        raise HTTPException(status_code=400, detail="Home and away teams must be different.")
+    for odds in (home_odds_american, away_odds_american):
+        if odds is not None and (odds == 0 or abs(odds) < 100 or abs(odds) > 100000):
+            raise HTTPException(status_code=400, detail="American odds must be at least +100 or -100.")
+    observations = db.execute(
+        select(DataObservation)
+        .where(
+            DataObservation.sport == sport,
+            DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
+        )
+        .order_by(DataObservation.observed_at.desc())
+        .limit(100000)
+    ).scalars().all()
+    rating_data = calculate_elo_ratings(observations)
+    by_id = {team["team_id"]: team for team in rating_data["teams"]}
+    home = by_id.get(home_team_id)
+    away = by_id.get(away_team_id)
+    home_elo = home["elo"] if home else 1500.0
+    away_elo = away["elo"] if away else 1500.0
+    home_games = home["games_played"] if home else 0
+    away_games = away["games_played"] if away else 0
+    home_advantage = 55.0
+    home_probability = 1 / (1 + 10 ** ((away_elo - (home_elo + home_advantage)) / 400))
+    away_probability = 1 - home_probability
+    market = None
+    edge = None
+    if home_odds_american is not None and away_odds_american is not None:
+        def implied(odds):
+            return 100 / (odds + 100) if odds > 0 else abs(odds) / (abs(odds) + 100)
+        raw_home, raw_away = implied(home_odds_american), implied(away_odds_american)
+        total = raw_home + raw_away
+        market = {
+            "home_no_vig_probability_percent": round(raw_home / total * 100, 2),
+            "away_no_vig_probability_percent": round(raw_away / total * 100, 2),
+            "overround_percent": round((total - 1) * 100, 2),
+        }
+        edge = {
+            "home_percentage_points": round(home_probability * 100 - raw_home / total * 100, 2),
+            "away_percentage_points": round(away_probability * 100 - raw_away / total * 100, 2),
+        }
+    enough_history = home_games >= minimum_games and away_games >= minimum_games
+    return {
+        "sport": sport,
+        "home_team": {"team_id": home_team_id, "elo": round(home_elo, 1), "games_played": home_games,
+                      "model_win_probability_percent": round(home_probability * 100, 2)},
+        "away_team": {"team_id": away_team_id, "elo": round(away_elo, 1), "games_played": away_games,
+                      "model_win_probability_percent": round(away_probability * 100, 2)},
+        "home_advantage_elo_points": home_advantage,
+        "market": market,
+        "estimated_edge_percentage_points": edge,
+        "eligible_for_pick_ranking": enough_history and market is not None,
+        "status": "ready_for_research" if enough_history and market is not None else "insufficient_history_or_market_prices",
+        "minimum_games_per_team": minimum_games,
+        "games_in_source_sample": rating_data["games_included"],
+        "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Requires complete historical game coverage and both current market prices. No bet is recommended by this endpoint.",
+    }
 
 
 @app.get("/api/data/quality")
