@@ -10,7 +10,9 @@ type Game = {
 };
 type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
 type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
-type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; newest_observation_at: string | null; metrics: { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> }[] };
+type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
+type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
+type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -270,6 +272,15 @@ export default function SportsDataCenter() {
         <div className="tablewrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Source</th><th>Updated</th></tr></thead><tbody>
           {player.metrics.map(metric => <tr key={metric.metric}><td>{metric.metric.replaceAll('_', ' ')}</td><td>{metric.value_number ?? metric.value_text ?? '—'} {metric.unit}</td><td>{metric.source}</td><td>{new Date(metric.observed_at).toLocaleString()}</td></tr>)}
         </tbody></table></div>
+        {player.game_count > 0 && <div className="player-game-logs">
+          <h4>Game-by-game stats · {player.game_count} games</h4>
+          {player.game_logs.map(game => <div className="tablewrap" key={game.event_key}>
+            <p className="muted smallnote">{game.game_date || game.event_key}{game.team ? ' · ' + game.team : ''}{game.opponent ? ' vs ' + game.opponent : ''}</p>
+            <table><thead><tr><th>Game stat</th><th>Value</th><th>Source</th></tr></thead><tbody>
+              {game.metrics.map(metric => <tr key={metric.metric}><td>{metric.metric.replaceAll('_', ' ')}</td><td>{metric.value_number ?? metric.value_text ?? '—'} {metric.unit}</td><td>{metric.source}</td></tr>)}
+            </tbody></table>
+          </div>)}
+        </div>}
       </article>)}</div> : <p className="muted">No player records matched. No match means no matching ingested data—not a zero stat line.</p>)}
     </div>
     <div className="panel data-health">
