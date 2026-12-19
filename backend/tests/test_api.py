@@ -3010,3 +3010,63 @@ def test_nfl_player_stats_without_game_id_are_not_marked_game_scoped():
     }], observed_at="2026-12-20T04:00:00+00:00")
     assert rows[0]["event_key"] == ""
     assert rows[0]["context"]["stat_scope"] == "unknown"
+
+
+def test_nhl_boxscore_normalizer_emits_game_scoped_skater_and_goalie_stats():
+    payload = {
+        "startTimeUTC": "2026-12-19T23:00:00Z",
+        "playerByGameStats": {
+            "awayTeam": {
+                "forwards": [{
+                    "playerId": 8478402, "name": {"default": "Connor McDavid"},
+                    "goals": 1, "assists": 2, "points": 3, "shots": 5,
+                }],
+                "defense": [],
+                "goalies": [{
+                    "playerId": 8479971, "name": {"default": "Stuart Skinner"},
+                    "saves": 27, "shotsAgainst": 30, "goalsAgainst": 3,
+                }],
+            },
+            "homeTeam": {"forwards": [], "defense": [], "goalies": []},
+        },
+    }
+    rows = data_sources.normalize_nhl_boxscore(
+        payload, 2026020999, observed_at="2026-12-20T02:00:00+00:00"
+    )
+    stats = {(row["entity_id"], row["metric"]): row for row in rows}
+    assert stats[("8478402", "points")]["value_number"] == 3
+    assert stats[("8478402", "shots")]["value_number"] == 5
+    assert stats[("8479971", "saves")]["value_number"] == 27
+    assert stats[("8478402", "points")]["event_key"] == "nhl:2026020999"
+    assert stats[("8478402", "points")]["context"]["stat_scope"] == "game"
+
+
+def test_nhl_boxscore_refresh_persists_game_player_stats(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    payload = {
+        "playerByGameStats": {
+            "awayTeam": {"forwards": [{
+                "playerId": 8478402, "name": {"default": "Connor McDavid"},
+                "goals": 1, "points": 1, "shots": 4,
+            }], "defense": [], "goalies": []},
+            "homeTeam": {"forwards": [], "defense": [], "goalies": []},
+        }
+    }
+    monkeypatch.setattr(
+        main_module, "nhl_data",
+        lambda resource, date_value=None, game_id=None, team=None, player_id=None: {
+            "provider": "nhl_web_api", "resource": resource, "data": payload,
+            "checked_at": "2026-12-20T02:00:00+00:00", "source_url": "https://example.test",
+        },
+    )
+    response = client.post(
+        "/api/data/pro/nhl/boxscore/refresh?game_id=2026020999",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 3
+    saved = client.get("/api/data/observations", params={
+        "sport": "nhl", "event_key": "nhl:2026020999", "entity_type": "player",
+    })
+    assert saved.status_code == 200
+    assert saved.json()["count"] >= 3
