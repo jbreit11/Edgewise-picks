@@ -915,10 +915,11 @@ def normalize_nhl_roster(payload: dict, team: str, observed_at: str | None = Non
     return output
 
 
-def normalize_nhl_boxscore(payload: dict, game_id: int, observed_at: str | None = None) -> list[dict]:
+def normalize_nhl_boxscore(payload: dict, game_id: int, observed_at: str | None = None,
+                           event_key_override: str | None = None) -> list[dict]:
     """Normalize NHL per-game skater and goalie box-score stats for safe prop settlement."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
-    event_key = f"nhl:{game_id}"
+    event_key = event_key_override or f"nhl:{game_id}"
     player_stats = payload.get("playerByGameStats") or {}
     rows = []
     for side in ("awayTeam", "homeTeam"):
