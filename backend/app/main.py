@@ -890,6 +890,98 @@ def list_market_odds(
 
 
 
+def american_to_decimal(odds: int) -> float:
+    """Convert American odds to decimal payout odds."""
+    return 1 + (odds / 100 if odds > 0 else 100 / abs(odds))
+
+
+def american_implied_probability(odds: int) -> float:
+    """Raw implied probability before removing sportsbook margin."""
+    return 100 / (odds + 100) if odds > 0 else abs(odds) / (abs(odds) + 100)
+
+
+@app.get("/api/odds/compare")
+def compare_market_odds(
+    sport: str | None = None,
+    event_key: str | None = None,
+    market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
+    db: Session = Depends(get_db),
+):
+    """Compare best currently stored prices and calculate per-book no-vig market baselines.
+
+    Only quotes with matching event, market, line and bookmaker are compared when
+    removing vig. Best prices are shown separately and are not mixed into a synthetic
+    no-vig probability, which would create a misleading cross-book market.
+    """
+    query = select(MarketOddsSnapshot)
+    if sport:
+        query = query.where(MarketOddsSnapshot.sport == sport.strip().lower())
+    if event_key:
+        query = query.where(MarketOddsSnapshot.event_key == event_key)
+    if market_type:
+        query = query.where(MarketOddsSnapshot.market_type == market_type)
+    rows = db.execute(query.order_by(MarketOddsSnapshot.observed_at.desc()).limit(5000)).scalars().all()
+
+    markets = {}
+    for row in rows:
+        key = (row.event_key, row.market_type, row.market_name, row.line_value)
+        market = markets.setdefault(key, {
+            "event_key": row.event_key, "sport": row.sport, "league": row.league,
+            "event_start_at": as_utc(row.event_start_at).isoformat() if row.event_start_at else None,
+            "market_type": row.market_type, "market_name": row.market_name,
+            "line_value": row.line_value, "selections": {}, "bookmakers": {},
+        })
+        selection = market["selections"].setdefault(row.selection, {})
+        # Keep the newest quote for a selection at each book.
+        previous = selection.get(row.bookmaker)
+        observed = as_utc(row.observed_at)
+        if previous is None or observed > datetime.fromisoformat(previous["observed_at"]):
+            selection[row.bookmaker] = {
+                "bookmaker": row.bookmaker, "odds_american": row.odds_american,
+                "decimal_odds": round(american_to_decimal(row.odds_american), 4),
+                "implied_probability_percent": round(american_implied_probability(row.odds_american) * 100, 2),
+                "observed_at": observed.isoformat(), "source": row.source,
+            }
+        market["bookmakers"].setdefault(row.bookmaker, {})[row.selection] = row
+
+    results = []
+    for market in markets.values():
+        best_prices = []
+        for selection_name, books in market["selections"].items():
+            best = max(books.values(), key=lambda quote: quote["decimal_odds"])
+            best_prices.append({"selection": selection_name, **best, "books_quoting": len(books)})
+        book_baselines = []
+        for bookmaker, quotes in market["bookmakers"].items():
+            if len(quotes) < 2:
+                continue
+            probabilities = {selection: american_implied_probability(row.odds_american)
+                             for selection, row in quotes.items()}
+            total = sum(probabilities.values())
+            if total <= 0:
+                continue
+            book_baselines.append({
+                "bookmaker": bookmaker,
+                "selections": {
+                    selection: round(probability / total * 100, 2)
+                    for selection, probability in probabilities.items()
+                },
+                "overround_percent": round((total - 1) * 100, 2),
+                "quotes_included": len(probabilities),
+            })
+        market["best_prices"] = sorted(best_prices, key=lambda item: item["selection"].lower())
+        market["book_no_vig_baselines"] = book_baselines
+        market["books_with_quotes"] = len(market["bookmakers"])
+        del market["selections"]
+        del market["bookmakers"]
+        results.append(market)
+    results.sort(key=lambda item: (item["event_start_at"] or "", item["market_type"], item["market_name"]))
+    return {
+        "markets": results,
+        "markets_returned": len(results),
+        "data_note": "Best prices are the strongest currently stored offers by selection. No-vig probabilities are calculated separately within each bookmaker using only matched outcomes at the same line. This is price comparison, not a prediction or bet recommendation; quote freshness and provider coverage vary.",
+    }
+
+
 @app.get("/api/data/quality")
 def get_data_quality(db: Session = Depends(get_db)):
     """Summarize source coverage and flag stale observations by metric family."""
