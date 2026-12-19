@@ -24,3 +24,17 @@ The API is packaged in the included Dockerfile and listens on the port supplied 
 5. Only then configure the frontend API address and migrate existing local picks.
 
 The API currently has no user accounts or per-user access control. Do not expose private or sensitive data through it until authentication and authorization are implemented. The first release is a single-user development foundation, not a public multi-user service.
+
+
+## Free sports-data sources
+
+The backend now exposes a source registry at `GET /api/data/providers` and limited scoreboard adapters at `GET /api/data/scoreboard?sport=baseball|basketball|soccer` (optional `date=YYYY-MM-DD` for MLB).
+
+Current adapters:
+- MLB Stats API for MLB schedules and scoreboard data.
+- SportScore for soccer and basketball match listings; its free tier requires visible attribution.
+- SportsDataverse, nflverse, and StatsBomb Open Data are catalogued as open-data sources for historical/statistical ingestion, not falsely presented as live APIs.
+
+The scoreboard endpoint returns provider identity, retrieval time, source URL, attribution flag, and the provider payload. Provider failures are surfaced as HTTP 502 rather than silently returning stale or fabricated data.
+
+Important: this is a first integration layer, not yet a full stats warehouse. Player-level endpoints, injuries, lineups, historical imports, automated refresh scheduling, and odds feeds still need separate adapters and coverage validation. Public/open data licensing must be reviewed before commercial launch. The app must not treat a scoreboard feed as a sportsbook odds feed.
