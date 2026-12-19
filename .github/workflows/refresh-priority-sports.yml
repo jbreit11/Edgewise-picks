@@ -44,6 +44,22 @@ jobs:
             --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
             "$EDGEWISE_API_URL/api/data/pro/ncaab/scoreboard/refresh?date=$GAME_DATE"
 
+      - name: Refresh NHL skater and goalie leaders
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 8 * * *'
+        env:
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          for RESOURCE in skater_leaders goalie_leaders; do
+            curl --fail --silent --show-error --retry 2 --max-time 45 \\
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \\
+              "$EDGEWISE_API_URL/api/data/pro/nhl/$RESOURCE/refresh"
+          done
+
       - name: Refresh NFL season data
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 8 * * *'
         env:
