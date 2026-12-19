@@ -1322,7 +1322,7 @@ def normalize_mlb_player_stats(
                 normalized.append({
                     "sport": "baseball",
                     "league": "MLB",
-                    "event_key": "",
+                    "event_key": event_key,
                     "event_start_at": None,
                     "entity_type": "player",
                     "entity_id": str(person_id),
