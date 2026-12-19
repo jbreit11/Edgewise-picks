@@ -8,7 +8,7 @@ type Game = {
   away: { name: string; abbreviation: string; score?: string };
   status: string;
 };
-type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
+type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };\ntype QuoteComparison = { key: string; market: string; line: number | null; best: { selection: string; bookmaker: string; odds: number }[]; noVig: { bookmaker: string; selections: { selection: string; probability: number }[]; overround: number }[] };
 type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
 type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
@@ -307,9 +307,23 @@ export default function SportsDataCenter() {
         <div className="sports-game-meta"><span>{game.date ? new Date(game.date).toLocaleString() : 'Start time unavailable'}</span><span>{game.away.score ?? '—'} : {game.home.score ?? '—'}</span></div>
         {source === 'espn' ? <button type="button" disabled={loadingOdds === game.id} onClick={() => loadOdds(game)}>{loadingOdds === game.id ? 'Loading odds…' : 'Load available odds'}</button> : <p className="muted smallnote">Scores and stats only — this provider has no bookmaker odds.</p>}
         {quotes[game.id] && <div className="sports-quotes">
-          {quotes[game.id].length ? <div className="tablewrap"><table><thead><tr><th>Market</th><th>Selection</th><th>Line</th><th>Odds</th><th>Book</th></tr></thead><tbody>
-            {quotes[game.id].map((quote, index) => <tr key={index}><td>{quote.market_name}</td><td>{quote.selection}</td><td>{quote.line_value ?? '—'}</td><td>{quote.odds_american > 0 ? '+' : ''}{quote.odds_american}</td><td>{quote.bookmaker}</td></tr>)}
-          </tbody></table></div> : <p className="muted smallnote">No usable American-odds lines returned for this game.</p>}
+          {quotes[game.id].length ? <>
+            <h4>Best available prices</h4>
+            <div className="tablewrap"><table><thead><tr><th>Market</th><th>Selection</th><th>Line</th><th>Best odds</th><th>Book</th></tr></thead><tbody>
+              {compareQuotes(quotes[game.id]).flatMap(group => group.best.map(item => <tr key={group.key + item.selection}><td>{group.market}</td><td>{item.selection}</td><td>{group.line ?? '—'}</td><td>{item.odds > 0 ? '+' : ''}{item.odds}</td><td>{item.bookmaker}</td></tr>))}
+            </tbody></table></div>
+            <h4>Book-by-book no-vig baseline</h4>
+            <p className="muted smallnote">Calculated only when the same book offers at least two outcomes for the same market and line. These are market reference probabilities, not Edgewise predictions.</p>
+            {compareQuotes(quotes[game.id]).map(group => <div className="quote-baseline" key={group.key}>
+              <strong>{group.market}{group.line == null ? '' : ' · ' + group.line}</strong>
+              {group.noVig.length ? group.noVig.map(book => <p key={book.bookmaker}><b>{book.bookmaker}</b> — {book.selections.map(item => item.selection + ' ' + item.probability.toFixed(1) + '%').join(' / ')} <span className="muted">· margin {book.overround.toFixed(1)}%</span></p>) : <p className="muted smallnote">Not enough matching outcomes from one bookmaker to remove the margin.</p>}
+            </div>)}
+            <details><summary>Show all returned quotes</summary>
+              <div className="tablewrap"><table><thead><tr><th>Market</th><th>Selection</th><th>Line</th><th>Odds</th><th>Book</th></tr></thead><tbody>
+                {quotes[game.id].map((quote, index) => <tr key={index}><td>{quote.market_name}</td><td>{quote.selection}</td><td>{quote.line_value ?? '—'}</td><td>{quote.odds_american > 0 ? '+' : ''}{quote.odds_american}</td><td>{quote.bookmaker}</td></tr>)}
+              </tbody></table></div>
+            </details>
+          </> : <p className="muted smallnote">No usable American-odds lines returned for this game.</p>}
         </div>}
       </article>)}
     </div>
