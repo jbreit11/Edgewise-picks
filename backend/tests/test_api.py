@@ -3284,7 +3284,13 @@ def test_mlb_game_log_refresh_crosswalks_game_pks_to_espn_odds_ids(monkeypatch):
 
 def test_espn_ncaab_boxscore_normalizer_creates_game_scoped_player_observations():
     payload = {
-        "header": {"competitions": [{"date": "2026-12-18T23:00:00Z"}]},
+        "header": {"competitions": [{
+            "date": "2026-12-18T23:00:00Z",
+            "competitors": [
+                {"id": "150", "homeAway": "home", "team": {"id": "150", "displayName": "Example State"}},
+                {"id": "151", "homeAway": "away", "team": {"id": "151", "displayName": "Rival College"}},
+            ],
+        }]},
         "boxscore": {"players": [{
             "team": {"id": "150", "displayName": "Example State"},
             "statistics": [{
@@ -3314,6 +3320,9 @@ def test_espn_ncaab_boxscore_normalizer_creates_game_scoped_player_observations(
     assert all(row["context"]["stat_scope"] == "game" for row in rows)
     assert all(row["event_key"] == "espn:ncaab:mens-college-basketball:401777001" for row in rows)
     assert all(row["entity_id"] == "9001" for row in rows)
+    assert all(row["context"]["opponent_team_id"] == "151" for row in rows)
+    assert all(row["context"]["opponent_team"] == "Rival College" for row in rows)
+    assert all(row["context"]["home_away"] == "home" for row in rows)
 
 
 def test_ncaab_boxscore_refresh_fetches_only_live_or_final_events_and_persists_players(monkeypatch):
