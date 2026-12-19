@@ -129,7 +129,7 @@ Until both secrets are present, the workflow safely skips rather than attempting
 
 ## Priority sports data sources: NFL, NCAAB and NHL
 
-The current development priority is NFL, NCAA men's Division I basketball (NCAAB), and NHL. MLB collection is deferred until its season approaches.
+The current development priority is NFL, NCAA men's Division I basketball (NCAAB), and NHL. MLB support remains in the codebase and will be completed after the priority sports are working.
 
 ### NFL — nflverse public releases
 - Provider registry: `GET /api/data/providers`.
@@ -183,7 +183,8 @@ These routes provide source access and initial normalized storage, not finished 
 - Discover games and event IDs: `GET /api/data/espn/nfl/scoreboard?date=YYYY-MM-DD`, and replace `nfl` with `ncaab` or `nhl`.
 - Fetch an event's available lines: `GET /api/data/espn/{sport}/odds/{event_id}?home_team=HOME_ABBR&away_team=AWAY_ABBR`.
 - Store a timestamped odds snapshot: `POST /api/data/espn/{sport}/odds/{event_id}/refresh?home_team=HOME_ABBR&away_team=AWAY_ABBR` with `X-Import-Key`. Include `event_start_at` when known.
+- Batch refresh upcoming/live games: `POST /api/data/espn/{sport}/odds/refresh?date=YYYY-MM-DD&max_events=30` with `X-Import-Key`. This skips completed games and caps work per run.
 - Read stored quotes: `GET /api/odds?sport=nfl` or filter by `event_key`, `market_type`, and `bookmaker`.
 - Current normalizer supports moneylines, spreads when the favored side can be identified from ESPN's details and supplied team abbreviations, and totals when American prices are supplied. It deliberately drops non-American prices and ambiguous spreads instead of guessing.
 - ESPN is an undocumented public endpoint, not an official supported developer API or a guaranteed commercial data license. It may return no lines, one provider, incomplete markets, or change without notice. Player props are not yet covered by this adapter. Do not treat it as a permanent production feed until terms, reliability and coverage are verified.
-- Odds refresh is currently on-demand per event; the scheduled workflow does not yet poll every event's odds automatically.
+- The scheduled GitHub Actions workflow now calls the batch odds refresh for NFL/NHL every 10 minutes and NCAAB every 20 minutes, capped at 30 upcoming/live events per sport/date. These jobs skip until backend hosting secrets are configured; NCAAB dates with more than 30 games will be partially covered per run.
