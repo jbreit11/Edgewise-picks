@@ -1470,20 +1470,25 @@ def get_player_prop_baseline(
     normalized_sport = sport.strip().lower()
     normalized_metric = metric.strip().lower()
     if normalized_sport == "nfl" and normalized_metric in nfl_opportunity_metrics and workload_by_metric:
-        opportunity_metric = next(
-            (candidate for candidate in nfl_opportunity_metrics[normalized_metric]
-             if workload_by_metric.get(candidate)),
-            None,
+        # Prefer the opportunity feed with the broadest valid game coverage.
+        # A partially populated preferred alias must not hide a better fallback.
+        opportunity_options = []
+        for candidate in nfl_opportunity_metrics[normalized_metric]:
+            candidate_values = workload_by_metric.get(candidate, {})
+            candidate_pairs = [
+                (row, float(row.value_number), candidate_values[row.event_key])
+                for row in games
+                if row.event_key in candidate_values
+                and row.value_number is not None
+                and candidate_values[row.event_key] > 0
+            ]
+            if candidate_pairs:
+                opportunity_options.append((candidate, candidate_pairs))
+        opportunity_metric, paired_games = (
+            max(opportunity_options, key=lambda option: len(option[1]))
+            if opportunity_options else (None, [])
         )
         if opportunity_metric:
-            opportunity_values = workload_by_metric[opportunity_metric]
-            paired_games = [
-                (row, float(row.value_number), opportunity_values[row.event_key])
-                for row in games
-                if row.event_key in opportunity_values
-                and row.value_number is not None
-                and opportunity_values[row.event_key] > 0
-            ]
             if len(paired_games) >= 8:
                 game_recency_index = {
                     row.event_key: index for index, row in enumerate(games)
