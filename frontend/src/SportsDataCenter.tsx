@@ -151,12 +151,20 @@ export default function SportsDataCenter() {
 
   const groups = [...new Set(LEAGUES.map(item => item.group))];
   return <section className="panel sports-data">
-    <div className="panelhead"><h2>Sports data center</h2><span className="data-source-label">Multi-league public feeds</span></div>
+    <div className="panelhead"><h2>Sports data center</h2><span className="data-source-label">{source === 'espn' ? 'ESPN public feed' : 'SportAPI global feed'}</span></div>
     <p className="muted">Explore US and international leagues, then check whatever odds the data source actually publishes. Coverage and prices vary by competition.</p>
     <div className="sports-controls">
-      <label>League<select value={leagueKey} onChange={e => {setLeagueKey(e.target.value); setGames([]); setQuotes({});}}>
-        {groups.map(group => <optgroup key={group} label={group}>{LEAGUES.filter(item => item.group === group).map(item => <option key={item.sport + ':' + item.code} value={item.sport + ':' + item.code}>{item.label}</option>)}</optgroup>)}
+      <label>Data source<select value={source} onChange={e => {setSource(e.target.value as DataSource); setGames([]); setQuotes({});}}>
+        <option value="espn">ESPN (available odds)</option><option value="sportapi">SportAPI (scores and stats)</option>
       </select></label>
+      {source === 'espn' ? <label>League<select value={leagueKey} onChange={e => {setLeagueKey(e.target.value); setGames([]); setQuotes({});}}>
+        {groups.map(group => <optgroup key={group} label={group}>{LEAGUES.filter(item => item.group === group).map(item => <option key={item.sport + ':' + item.code} value={item.sport + ':' + item.code}>{item.label}</option>)}</optgroup>)}
+      </select></label> : <>
+        <label>Sport<select value={sportApiSport} onChange={e => {setSportApiSport(e.target.value as 'soccer'|'basketball'|'hockey'); setGames([]);}}>
+          <option value="soccer">International soccer</option><option value="hockey">International hockey</option><option value="basketball">International basketball</option>
+        </select></label>
+        <label>League slug (optional)<input value={sportApiLeague} onChange={e => setSportApiLeague(e.target.value)} placeholder="Blank = all available leagues"/></label>
+      </>}
       <label>Game date<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label>
       <button type="button" className="primary" disabled={loading} onClick={loadScoreboard}>{loading ? 'Loading…' : 'Load games'}</button>
     </div>
@@ -167,7 +175,7 @@ export default function SportsDataCenter() {
       {games.map(game => <article className="sports-game" key={game.id}>
         <div className="sports-game-top"><strong>{game.away.name} at {game.home.name}</strong><span className="status">{game.status}</span></div>
         <div className="sports-game-meta"><span>{game.date ? new Date(game.date).toLocaleString() : 'Start time unavailable'}</span><span>{game.away.score ?? '—'} : {game.home.score ?? '—'}</span></div>
-        <button type="button" disabled={loadingOdds === game.id} onClick={() => loadOdds(game)}>{loadingOdds === game.id ? 'Loading odds…' : 'Load available odds'}</button>
+        {source === 'espn' ? <button type="button" disabled={loadingOdds === game.id} onClick={() => loadOdds(game)}>{loadingOdds === game.id ? 'Loading odds…' : 'Load available odds'}</button> : <p className="muted smallnote">Scores and stats only — this provider has no bookmaker odds.</p>}
         {quotes[game.id] && <div className="sports-quotes">
           {quotes[game.id].length ? <div className="tablewrap"><table><thead><tr><th>Market</th><th>Selection</th><th>Line</th><th>Odds</th><th>Book</th></tr></thead><tbody>
             {quotes[game.id].map((quote, index) => <tr key={index}><td>{quote.market_name}</td><td>{quote.selection}</td><td>{quote.line_value ?? '—'}</td><td>{quote.odds_american > 0 ? '+' : ''}{quote.odds_american}</td><td>{quote.bookmaker}</td></tr>)}
@@ -175,6 +183,6 @@ export default function SportsDataCenter() {
         </div>}
       </article>)}
     </div>
-    <p className="backtest-note">These are public, mostly undocumented feeds, not guaranteed commercial sportsbook APIs. A league appearing here does not guarantee that ESPN returns fixtures or bookmaker prices for it. Check source coverage and terms before relying on any feed.</p>
+    <p className="backtest-note">ESPN is a public, mostly undocumented feed. SportAPI uses a server-side free key and supplies scores/statistics but no bookmaker odds. Coverage and reuse terms must be checked before monetization; Edgewise never invents missing lines.</p>
   </section>;
 }
