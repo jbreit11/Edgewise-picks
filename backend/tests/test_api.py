@@ -1495,7 +1495,10 @@ def test_nfl_snap_count_refresh_maps_pfr_ids_to_gsis_and_attaches_game_context(m
                 "away_team": "GB", "home_team": "CHI",
             }],
         }
-        return {"checked_at": "2026-12-20T04:00:00+00:00", "data": rows.get(resource, [])}
+        return {
+            "provider": "nflverse", "source_url": f"https://example.test/{resource}.csv",
+            "checked_at": "2026-12-20T04:00:00+00:00", "data": rows.get(resource, []),
+        }
     monkeypatch.setattr(main_module, "nflverse_data", fake_nflverse)
     monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
         "data": {"events": [{
