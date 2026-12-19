@@ -211,7 +211,8 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
     ratings = {}
     names = {}
     games_played = {}
-    for _, event_key, home, away in completed:
+    team_game_history = {}
+    for game_start, event_key, home, away in completed:
         home_id, away_id = home.entity_id, away.entity_id
         home_rating = ratings.get(home_id, starting_rating)
         away_rating = ratings.get(away_id, starting_rating)
@@ -227,12 +228,28 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
         names[away_id] = away.entity_name or away_id
         games_played[home_id] = games_played.get(home_id, 0) + 1
         games_played[away_id] = games_played.get(away_id, 0) + 1
-    teams = [
-        {"team_id": team_id, "team": names.get(team_id, team_id),
-         "elo": round(rating, 1), "games_played": games_played.get(team_id, 0),
-         "rating_note": "Preseason baseline is 1500; ratings are relative to this imported completed-game sample."}
-        for team_id, rating in ratings.items()
-    ]
+        margin_home = float(home_score - away_score)
+        team_game_history.setdefault(home_id, []).append({
+            "date": game_start, "won": 1 if margin_home > 0 else 0,
+            "draw": 1 if margin_home == 0 else 0, "point_diff": margin_home,
+        })
+        team_game_history.setdefault(away_id, []).append({
+            "date": game_start, "won": 1 if margin_home < 0 else 0,
+            "draw": 1 if margin_home == 0 else 0, "point_diff": -margin_home,
+        })
+    teams = []
+    for team_id, rating in ratings.items():
+        recent = team_game_history.get(team_id, [])[-5:]
+        teams.append({
+            "team_id": team_id, "team": names.get(team_id, team_id),
+            "elo": round(rating, 1), "games_played": games_played.get(team_id, 0),
+            "last_five_games": len(recent),
+            "last_five_win_rate_percent": round(sum(game["won"] for game in recent) / len(recent) * 100, 2) if recent else None,
+            "last_five_draw_rate_percent": round(sum(game["draw"] for game in recent) / len(recent) * 100, 2) if recent else None,
+            "last_five_average_point_differential": round(sum(game["point_diff"] for game in recent) / len(recent), 2) if recent else None,
+            "last_game_at": recent[-1]["date"].isoformat() if recent else None,
+            "rating_note": "Preseason baseline is 1500; ratings are relative to this imported completed-game sample. Recent form is descriptive, not a calibrated forecast.",
+        })
     teams.sort(key=lambda item: item["elo"], reverse=True)
     return {
         "games_included": len(completed),
