@@ -594,7 +594,7 @@ def normalize_nhl_leaders(payload: dict, resource: str, observed_at: str | None 
                 break
     if candidates is None:
         candidates = []
-    excluded = {"playerId", "id", "teamAbbrev", "team", "firstName", "lastName", "name", "headshot", "position", "playerSlug", "gamesPlayed", "games_played"}
+    excluded = {"playerId", "id", "teamAbbrev", "team", "firstName", "lastName", "name", "headshot", "position", "playerSlug"}
     rows = []
     for player in candidates:
         if not isinstance(player, dict):
