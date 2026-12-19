@@ -1095,3 +1095,59 @@ def test_mlb_player_stats_refresh_requires_import_secret(monkeypatch):
         params={"season": 2026},
     )
     assert response.status_code == 503
+
+
+
+def test_mlb_roster_normalizer_outputs_player_status_and_position():
+    payload = {
+        "roster": [{
+            "person": {"id": 660271, "fullName": "Example Player"},
+            "position": {"abbreviation": "OF", "name": "Outfielder"},
+            "status": {"code": "A", "description": "Active"},
+        }],
+    }
+    rows = data_sources.normalize_mlb_roster(
+        payload, 147, 2026, "active",
+        observed_at="2026-12-19T12:00:00+00:00",
+    )
+    by_metric = {row["metric"]: row for row in rows}
+    assert by_metric["roster_status"]["value_text"] == "Active"
+    assert by_metric["roster_position"]["value_text"] == "OF"
+    assert by_metric["roster_status"]["entity_id"] == "660271"
+    assert by_metric["roster_status"]["context"]["team_id"] == 147
+
+
+def test_mlb_roster_refresh_persists_normalized_player_data(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        sample_observation(
+            sport="baseball", league="MLB", entity_type="player",
+            entity_id="660271", metric="roster_status", value_number=None,
+            value_text="Active", source="mlb_stats_api",
+            source_record_id="team:147:season:2026:active:player:660271:roster_status",
+            observed_at="2026-12-19T12:00:00+00:00",
+        ),
+    ]
+    monkeypatch.setattr(
+        main_module,
+        "mlb_team_roster",
+        lambda team_id, season, roster_type: {
+            "checked_at": "2026-12-19T12:00:00+00:00",
+            "data": {"roster": [{"person": {"id": 660271}}]},
+            "normalized_observations": rows,
+        },
+    )
+    response = client.post(
+        "/api/data/mlb/team/147/roster/refresh",
+        params={"season": 2026, "roster_type": "active"},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["players_returned"] == 1
+    assert response.json()["observations_inserted"] == 1
+    saved = client.get(
+        "/api/data/observations",
+        params={"sport": "baseball", "entity_id": "660271", "metric": "roster_status"},
+    )
+    assert saved.status_code == 200
+    assert saved.json()[0]["value_text"] == "Active"
