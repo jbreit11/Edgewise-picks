@@ -3934,6 +3934,8 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     chi_best = next(item for item in market["best_prices"] if item["selection"] == "CHI")
     assert gb_best["odds_american"] == -140
     assert gb_best["bookmaker"] == "BookB"
+    assert gb_best["freshness"] == "stale"
+    assert gb_best["quote_age_seconds"] > gb_best["freshness_limit_seconds"]
     assert chi_best["odds_american"] == 130
     assert chi_best["bookmaker"] == "DraftKings"
     assert market["books_with_quotes"] == 3
@@ -3941,7 +3943,9 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     dk = next(item for item in market["book_no_vig_baselines"] if item["bookmaker"] == "DraftKings")
     assert sum(dk["selections"].values()) == 100
     assert dk["overround_percent"] > 0
-    assert "not a prediction" in payload["data_note"]
+    assert dk["freshness"] == "stale"
+    assert dk["oldest_quote_age_seconds"] > dk["freshness_limit_seconds"]
+    assert "labeled fresh or stale" in payload["data_note"]
 
 
 def test_odds_quality_reports_bookmaker_market_freshness_and_event_coverage():
