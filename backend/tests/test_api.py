@@ -2899,3 +2899,38 @@ def test_player_prop_settlement_supports_player_in_market_name_and_rejects_combo
     assert outcomes[0].market_name == "Jayson Tatum Points"
     assert outcomes[0].result == "win"
     db.close()
+
+
+def test_mlb_game_log_player_stats_are_linked_to_the_game_and_scoped_as_single_game():
+    payload = {
+        "stats": [{
+            "splits": [{
+                "season": "2026",
+                "date": "2026-06-15",
+                "game": {"gamePk": 987654},
+                "player": {"fullName": "Pitcher Example"},
+                "stat": {"strikeOuts": 8, "inningsPitched": "6.0", "gamesPlayed": 1},
+            }]
+        }]
+    }
+    rows = data_sources.normalize_mlb_player_stats(
+        payload, person_id=123, season=2026, group="pitching", split_type="gameLog",
+        observed_at="2026-06-16T12:00:00+00:00",
+    )
+    strikeouts = next(row for row in rows if row["metric"] == "strikeouts")
+    assert strikeouts["event_key"] == "mlb:987654"
+    assert strikeouts["entity_id"] == "123"
+    assert strikeouts["context"]["stat_scope"] == "game"
+    assert strikeouts["context"]["game_pk"] == "987654"
+    assert strikeouts["context"]["game_date"] == "2026-06-15"
+    assert strikeouts["value_number"] == 8.0
+
+
+def test_mlb_season_player_stats_are_not_mislabeled_as_game_stats():
+    payload = {"stats": [{"splits": [{"season": "2026", "stat": {"strikeOuts": 180}}]}]}
+    rows = data_sources.normalize_mlb_player_stats(
+        payload, person_id=123, season=2026, group="pitching", split_type="season",
+        observed_at="2026-10-01T12:00:00+00:00",
+    )
+    assert rows[0]["event_key"] == ""
+    assert rows[0]["context"]["stat_scope"] == "season"
