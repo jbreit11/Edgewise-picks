@@ -9,7 +9,8 @@ type Game = {
   status: string;
 };
 type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
-type QuoteComparison = { key: string; market: string; line: number | null; best: { selection: string; bookmaker: string; odds: number }[]; noVig: { bookmaker: string; selections: { selection: string; probability: number }[]; overround: number }[] };
+type QuoteComparison = { key: string; market: string; line: number | null; best: { selection: string; bookmaker: string; odds: number; line: number | null }[]; noVig: { bookmaker: string; selections: { selection: string; probability: number }[]; overround: number }[] };
+type OddsMovement = { market_type: string; market_name: string; selection: string; bookmaker: string; opening_line_value: number | null; line_value: number | null; opening_odds_american: number; current_odds_american: number; opening_observed_at: string; latest_observed_at: string; snapshots: number; price_changed: boolean; line_changed: boolean };
 type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
 type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
@@ -115,7 +116,7 @@ function compareQuotes(quotes: Quote[]): QuoteComparison[] {
     rows.forEach(row => selections.set(row.selection, [...(selections.get(row.selection) || []), row]));
     const best = [...selections.entries()].map(([selection, offers]) => {
       const chosen = offers.reduce((a, b) => impliedProbability(a.odds_american) < impliedProbability(b.odds_american) ? a : b);
-      return {selection, bookmaker: chosen.bookmaker, odds: chosen.odds_american};
+      return {selection, bookmaker: chosen.bookmaker, odds: chosen.odds_american, line: chosen.line_value};
     });
     const books = new Map<string, Quote[]>();
     rows.forEach(row => books.set(row.bookmaker, [...(books.get(row.bookmaker) || []), row]));
@@ -197,6 +198,8 @@ export default function SportsDataCenter() {
   const [date, setDate] = useState(localDate);
   const [games, setGames] = useState<Game[]>([]);
   const [quotes, setQuotes] = useState<Record<string, Quote[]>>({});
+  const [movements, setMovements] = useState<Record<string, OddsMovement[]>>({});
+  const [movementLoading, setMovementLoading] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -314,6 +317,22 @@ export default function SportsDataCenter() {
     finally { setLoadingOdds(null); }
   }
 
+  async function loadMovement(game: Game) {
+    if (!API_BASE) return;
+    setMovementLoading(game.id); setError('');
+    try {
+      const eventKey = `espn:${league.sport}:${league.code}:${game.id}`;
+      const params = new URLSearchParams({sport: league.code, event_key: eventKey});
+      const response = await fetch(`${API_BASE}/api/odds/movement?${params.toString()}`);
+      if (!response.ok) throw new Error(`Line movement request failed (${response.status}).`);
+      const payload = await response.json();
+      const found = Array.isArray(payload.movements) ? payload.movements : [];
+      setMovements(old => ({...old, [game.id]: found}));
+      if (!found.length) setMessage('No tracked price changes yet. Edgewise only shows movement captured after historical quote tracking was enabled.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not load line movement.'); }
+    finally { setMovementLoading(null); }
+  }
+
   const groups = [...new Set(LEAGUES.map(item => item.group))];
   return <section className="panel sports-data">
     <div className="panelhead"><h2>Sports data center</h2><span className="data-source-label">{source === 'espn' ? 'ESPN public feed' : 'SportAPI global feed'}</span></div>
@@ -342,10 +361,15 @@ export default function SportsDataCenter() {
         <div className="sports-game-meta"><span>{game.date ? new Date(game.date).toLocaleString() : 'Start time unavailable'}</span><span>{game.away.score ?? '—'} : {game.home.score ?? '—'}</span></div>
         {source === 'espn' ? <button type="button" disabled={loadingOdds === game.id} onClick={() => loadOdds(game)}>{loadingOdds === game.id ? 'Loading odds…' : 'Load available odds'}</button> : <p className="muted smallnote">Scores and stats only — this provider has no bookmaker odds.</p>}
         {quotes[game.id] && <div className="sports-quotes">
+          <button className="secondary" onClick={() => loadMovement(game)} disabled={movementLoading === game.id}>{movementLoading === game.id ? 'Loading tracked movement…' : 'View tracked line movement'}</button>
+          {movements[game.id] && <div className="tablewrap"><table><thead><tr><th>Market / selection</th><th>Book</th><th>Open → current</th><th>Line</th><th>Captured</th></tr></thead><tbody>
+            {movements[game.id].map((item,index) => <tr key={index}><td>{item.market_name} · {item.selection}</td><td>{item.bookmaker}</td><td>{item.opening_odds_american > 0 ? '+' : ''}{item.opening_odds_american} → {item.current_odds_american > 0 ? '+' : ''}{item.current_odds_american}</td><td>{item.opening_line_value ?? '—'} → {item.line_value ?? '—'}</td><td>{item.snapshots}</td></tr>)}
+          </tbody></table>{!movements[game.id].length && <p className="muted smallnote">No retained movement for this event yet.</p>}</div>}
+
           {quotes[game.id].length ? <>
             <h4>Best available prices</h4>
             <div className="tablewrap"><table><thead><tr><th>Market</th><th>Selection</th><th>Line</th><th>Best odds</th><th>Book</th></tr></thead><tbody>
-              {compareQuotes(quotes[game.id]).flatMap(group => group.best.map(item => <tr key={group.key + item.selection}><td>{group.market}</td><td>{item.selection}</td><td>{group.line ?? '—'}</td><td>{item.odds > 0 ? '+' : ''}{item.odds}</td><td>{item.bookmaker}</td></tr>))}
+              {compareQuotes(quotes[game.id]).flatMap(group => group.best.map(item => <tr key={group.key + item.selection}><td>{group.market}</td><td>{item.selection}</td><td>{item.line ?? '—'}</td><td>{item.odds > 0 ? '+' : ''}{item.odds}</td><td>{item.bookmaker}</td></tr>))}
             </tbody></table></div>
             <h4>Book-by-book no-vig baseline</h4>
             <p className="muted smallnote">Calculated only when the same book offers at least two outcomes for the same market and line. These are market reference probabilities, not Edgewise predictions.</p>
