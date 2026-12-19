@@ -98,6 +98,15 @@ const LEAGUES: League[] = [
   {sport:'soccer',code:'afc.champions',label:'AFC Champions League Elite',group:'International soccer'},
 ];
 
+function availablePropMetrics(player: PlayerProfile): string[] {
+  return [...new Set(player.game_logs.flatMap(game => game.metrics.map(metric => metric.metric))
+    .filter(metric => !metric.endsWith('_made') && !metric.endsWith('_attempts')))].sort();
+}
+function selectedPropMetric(player: PlayerProfile, preferred: string): string {
+  const available = availablePropMetrics(player);
+  return available.includes(preferred) ? preferred : available[0] || '';
+}
+
 function localDate() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -298,16 +307,16 @@ export default function SportsDataCenter() {
         {player.game_count > 0 && <div className="player-prop-tool">
           <h4>Player prop research</h4>
           <div className="two">
-            <label>Stat<select value={propMetric} onChange={event => setPropMetric(event.target.value)}>
-              {[...new Set(player.game_logs.flatMap(game => game.metrics.map(metric => metric.metric)).filter(metric => !metric.endsWith('_made') && !metric.endsWith('_attempts')))].sort().map(metric => <option key={metric} value={metric}>{metric.replaceAll('_', ' ')}</option>)}
+            <label>Stat<select value={selectedPropMetric(player, propMetric)} onChange={event => setPropMetric(event.target.value)}>
+              {availablePropMetrics(player).map(metric => <option key={metric} value={metric}>{metric.replaceAll('_', ' ')}</option>)}
             </select></label>
             <label>Sportsbook line<input type="number" step="0.5" value={propLine} onChange={event => setPropLine(event.target.value)}/></label>
           </div>
-          <button type="button" disabled={propLoading === player.sport + ':' + player.player_id + ':' + propMetric} onClick={() => loadPropBaseline(player, propMetric)}>
-            {propLoading === player.sport + ':' + player.player_id + ':' + propMetric ? 'Calculating…' : 'Analyze recent games'}
+          <button type="button" disabled={propLoading === player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)} onClick={() => loadPropBaseline(player, selectedPropMetric(player, propMetric))}>
+            {propLoading === player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric) ? 'Calculating…' : 'Analyze recent games'}
           </button>
           {propError && <p className="error">{propError}</p>}
-          {propBaselines[player.sport + ':' + player.player_id + ':' + propMetric] && (() => {
+          {propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)] && (() => {
             const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + propMetric];
             return <div className="stats">
               <article><small>LAST 5 AVG</small><strong>{baseline.last_5.average ?? '—'}</strong><small>{baseline.last_5.games} games</small></article>
