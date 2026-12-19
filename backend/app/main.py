@@ -967,6 +967,58 @@ def list_data_observations(
     return rows
 
 
+@app.get("/api/data/players")
+def search_player_observations(
+    q: str = Query(..., min_length=2, max_length=100),
+    sport: str | None = Query(default=None, min_length=2, max_length=80),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Search player observations already ingested; never fabricate missing stats."""
+    term = q.strip()
+    if len(term) < 2:
+        raise HTTPException(status_code=422, detail="Enter at least two characters.")
+    query = select(DataObservation).where(
+        DataObservation.entity_type == "player",
+        DataObservation.entity_name.ilike(f"%{term}%"),
+    )
+    if sport:
+        query = query.where(DataObservation.sport == sport.strip().lower())
+    rows = db.execute(
+        query.order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(1000)
+    ).scalars().all()
+
+    profiles = {}
+    for row in rows:
+        key = (row.sport, row.league or "", row.entity_id, row.entity_name or row.entity_id)
+        profile = profiles.setdefault(key, {
+            "sport": row.sport, "league": row.league, "player_id": row.entity_id,
+            "player_name": row.entity_name or row.entity_id, "metrics": {},
+        })
+        current = profile["metrics"].get(row.metric)
+        if current is None:
+            profile["metrics"][row.metric] = {
+                "metric": row.metric, "value_number": row.value_number,
+                "value_text": row.value_text, "unit": row.unit,
+                "source": row.source, "observed_at": as_utc(row.observed_at).isoformat(),
+                "event_key": row.event_key or None, "context": row.context or {},
+            }
+    results = []
+    for profile in profiles.values():
+        profile["metrics"] = sorted(profile["metrics"].values(), key=lambda item: item["metric"])
+        profile["metric_count"] = len(profile["metrics"])
+        profile["newest_observation_at"] = max(
+            (item["observed_at"] for item in profile["metrics"]), default=None
+        )
+        results.append(profile)
+    results.sort(key=lambda item: item["newest_observation_at"] or "", reverse=True)
+    return {
+        "query": term, "sport_filter": sport, "players_found": len(results[:limit]),
+        "players": results[:limit],
+        "data_note": "Only previously ingested player observations are shown. Missing metrics are not zero; source coverage and update times vary.",
+    }
+
+
 @app.get("/api/data/providers")
 def list_data_providers():
     """List known free sources and their coverage/limitations."""
