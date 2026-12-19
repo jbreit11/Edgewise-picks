@@ -1500,7 +1500,8 @@ def get_player_prop_baseline(
             for defense_id in sorted(opponent_ids):
                 metric_summaries = {}
                 for metric_key, by_game in defense_values.get(defense_id, {}).items():
-                    sample = list(by_game.values())
+                    # nflverse game IDs encode zero-padded season/week; use game order, not ingest order.
+                    sample = [value for _, value in sorted(by_game.items(), key=lambda item: item[0], reverse=True)]
                     metric_summaries[metric_key] = {
                         "games": len(sample),
                         "average_allowed": round(sum(sample) / len(sample), 2) if sample else None,
