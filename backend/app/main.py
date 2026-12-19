@@ -1447,10 +1447,15 @@ def get_nfl_fantasy_baseline(
         if not game["stats"]:
             continue
         points = sum(game["stats"].get(metric, 0.0) * weight for metric, weight in scoring_weights.items())
+        metrics_present = sorted(game["stats"])
+        metrics_missing = sorted(set(scoring_weights) - set(metrics_present))
+        coverage = len(metrics_present) / len(scoring_weights) * 100 if scoring_weights else 100.0
         completed.append({
             "event_key": game["event_key"], "fantasy_points": round(points, 2),
             "game_date": game["game_date"], "opponent": game["opponent"],
-            "home_away": game["home_away"], "stat_metrics_present": sorted(game["stats"]),
+            "home_away": game["home_away"], "stat_metrics_present": metrics_present,
+            "stat_metrics_missing": metrics_missing,
+            "stat_metric_coverage_percent": round(coverage, 1),
         })
     completed.sort(key=lambda game: game["game_date"] or game["event_key"], reverse=True)
     completed = completed[:limit]
@@ -1469,7 +1474,8 @@ def get_nfl_fantasy_baseline(
         "last_10": fantasy_summary(values[:10]), "all_returned_games": fantasy_summary(values),
         "game_logs": completed,
         "scoring_rules": scoring_weights,
-        "data_note": "Historical fantasy points calculated from available nflverse game-level box-score metrics. Missing stats are not assumed to be zero; incomplete game rows can understate points. These are not forward projections, DFS salaries, ownership estimates, or lineup-optimized values.",
+        "average_stat_metric_coverage_percent": round(sum(game["stat_metric_coverage_percent"] for game in completed) / len(completed), 1) if completed else None,
+        "data_note": "Historical fantasy points calculated from available nflverse game-level box-score metrics. Any scoring metric not present in a game row is currently treated as zero for calculation and listed as missing; this can understate points when the source row is incomplete. Check each game's metric coverage before comparing players. These are not forward projections, DFS salaries, ownership estimates, or lineup-optimized values.",
     }
 
 
