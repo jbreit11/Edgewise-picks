@@ -3619,3 +3619,66 @@ def test_nfl_team_stats_are_game_scoped_and_prop_baseline_shows_team_level_defen
     assert defense["games_sampled"] == 2
     assert defense["offensive_production_allowed"]["passing_yards"]["average_allowed"] == 250
     assert "Not position-specific" in defense["note"]
+
+
+def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
+    from app.models import DataObservation
+
+    base = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        # Two wide receivers and one tight end against the same defense.
+        rows = [
+            ("wr-1", "WR", "receiving_yards", 80),
+            ("wr-2", "WR", "receiving_yards", 45),
+            ("te-1", "TE", "receiving_yards", 35),
+            ("wr-1", "WR", "receptions", 6),
+            ("wr-2", "WR", "receptions", 3),
+            ("te-1", "TE", "receptions", 4),
+        ]
+        for index, (player_id, position, metric, value) in enumerate(rows):
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id=player_id, entity_name=player_id,
+                metric=metric, value_number=value, unit="",
+                source="nflverse", source_record_id=f"pos-{index}",
+                event_key="nfl:game-2026-05", observed_at=base + timedelta(seconds=index),
+                context={
+                    "stat_scope": "game", "opponent_team_id": "DEF",
+                    "opponent_team": "Defense", "position": position,
+                },
+            ))
+        # A second game proves averages use game totals, not player-row averages.
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="wr-3", entity_name="wr-3", metric="receiving_yards",
+            value_number=100, unit="yards", source="nflverse",
+            source_record_id="pos-second-game", event_key="nfl:game-2026-06",
+            observed_at=base + timedelta(days=7),
+            context={"stat_scope":"game", "opponent_team_id":"DEF",
+                     "opponent_team":"Defense", "position":"WR"},
+        ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="target-player", entity_name="Target",
+            metric="receiving_yards", value_number=50, unit="yards",
+            source="nflverse", source_record_id="target-player-game",
+            event_key="nfl:game-2026-05", observed_at=base,
+            context={"stat_scope":"game", "opponent_team_id":"DEF",
+                     "opponent_team":"Defense", "position":"WR"},
+        ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/target-player/prop-baseline",
+        params={"sport":"nfl", "metric":"receiving_yards", "line":45},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    defense = next(item for item in data["opponent_position_defense"] if item["team_id"] == "DEF")
+    wr = next(item for item in defense["positions"] if item["position"] == "WR")
+    te = next(item for item in defense["positions"] if item["position"] == "TE")
+    assert wr["production_allowed"]["receiving_yards"]["games"] == 2
+    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 112.5
+    assert wr["production_allowed"]["receptions"]["average_allowed"] == 4.5
+    assert te["production_allowed"]["receiving_yards"]["average_allowed"] == 35
+    assert "not adjusted" in defense["note"]
