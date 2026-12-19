@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -481,6 +481,46 @@ def get_priority_sports_data(
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return result
+
+
+@app.post("/api/data/pro/{sport}/{resource}/refresh")
+def refresh_priority_sports_data(
+    sport: str = Path(pattern="^(nfl|nhl)$"),
+    resource: str = Path(min_length=3, max_length=30),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    season: int | None = Query(default=None, ge=2001, le=2100),
+    game_id: int | None = Query(default=None, ge=1),
+    team: str | None = Query(default=None, min_length=2, max_length=3),
+    player_id: int | None = Query(default=None, ge=1),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Fetch and persist normalized NFL or NHL observations using the server-side import key."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        if sport == "nfl":
+            result = nflverse_data(resource, season)
+            observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
+        else:
+            result = nhl_data(resource, date_value, game_id, team, player_id)
+            if resource != "score":
+                raise ValueError("Only NHL scoreboard refresh is currently normalized for storage.")
+            observations = normalize_nhl_scoreboard(result["data"], result["checked_at"])
+        inserted, skipped = persist_observations(db, observations)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "sport": sport, "resource": resource, "provider": result["provider"],
+        "observations_received": len(observations),
+        "observations_inserted": inserted, "observations_already_present": skipped,
+        "fetched_at": result["checked_at"], "source_url": result["source_url"],
+    }
 
 
 @app.get("/api/data/sportscore/{resource}")
