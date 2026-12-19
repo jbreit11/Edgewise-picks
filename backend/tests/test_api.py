@@ -3920,6 +3920,43 @@ def test_market_odds_movement_reports_line_changes_and_probability_shift():
     assert movement["current_implied_probability_percent"] == pytest.approx(51.22, abs=0.01)
 
 
+def test_league_edge_scan_ranking_uses_training_roi_not_holdout_roi():
+    from app.models import HistoricalMarketOutcome
+
+    start = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for segment, training_wins, holdout_wins in [
+            ("TrainingLeader", 12, 0),
+            ("HoldoutLeader", 8, 6),
+        ]:
+            for index in range(20):
+                is_training = index < 14
+                wins = training_wins if is_training else holdout_wins
+                local_index = index if is_training else index - 14
+                result = "win" if local_index < wins else "loss"
+                db.add(HistoricalMarketOutcome(
+                    event_key=f"scan-ranking-{segment}-{index}",
+                    sport="nfl", league="NFL", event_start_at=start + timedelta(days=index),
+                    market_type="moneyline", market_name="Moneyline",
+                    selection=segment, line_value=None, odds_american=-110,
+                    result=result, bookmaker="TestBook", is_closing_line=True,
+                ))
+        db.commit()
+
+    response = client.get(
+        "/api/backtest/league-edge-scan",
+        params={"sport": "nfl", "min_bets": 10},
+    )
+    assert response.status_code == 200
+    ranked = [
+        row for row in response.json()["segments"]
+        if row["selection"] in {"TrainingLeader", "HoldoutLeader"}
+    ]
+    assert [row["selection"] for row in ranked] == ["TrainingLeader", "HoldoutLeader"]
+    assert ranked[0]["training"]["roi_percent"] > ranked[1]["training"]["roi_percent"]
+    assert ranked[0]["holdout"]["roi_percent"] < ranked[1]["holdout"]["roi_percent"]
+
+
 def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     from app.models import MarketOddsSnapshot
 
