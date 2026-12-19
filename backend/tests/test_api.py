@@ -481,3 +481,44 @@ def test_parlay_backtest_excludes_pushes_from_roi_stake_denominator(monkeypatch)
     assert data["wins"] == 2
     assert data["total_staked"] == 20
     assert data["roi_percent"] == pytest.approx(90.91, abs=0.02)
+
+
+
+def test_pick_odds_snapshots_calculate_price_clv_only_on_same_line():
+    created = client.post("/api/picks", json=sample_pick(line_value=-3.5))
+    assert created.status_code == 201
+    pick_id = created.json()["id"]
+    snapshot = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
+        "bookmaker": "Book A", "source": "manual",
+        "odds_american": -120, "line_value": -3.5,
+        "snapshot_type": "closing", "observed_at": future_time(hours=1),
+    })
+    assert snapshot.status_code == 201
+    clv = client.get(f"/api/picks/{pick_id}/clv")
+    assert clv.status_code == 200
+    item = clv.json()["closing_snapshots"][0]
+    assert item["same_line_comparison"] is True
+    assert item["closing_line_value_percentage_points"] == pytest.approx(2.17, abs=0.02)
+
+
+def test_pick_clv_does_not_compare_different_spread_lines():
+    created = client.post("/api/picks", json=sample_pick(line_value=-3.5))
+    pick_id = created.json()["id"]
+    snapshot = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
+        "bookmaker": "Book A", "odds_american": -110, "line_value": -4.5,
+        "snapshot_type": "closing", "observed_at": future_time(hours=1),
+    })
+    assert snapshot.status_code == 201
+    item = client.get(f"/api/picks/{pick_id}/clv").json()["closing_snapshots"][0]
+    assert item["same_line_comparison"] is False
+    assert item["closing_line_value_percentage_points"] is None
+
+
+def test_pick_odds_snapshot_cannot_be_recorded_after_event_start():
+    created = client.post("/api/picks", json=sample_pick())
+    pick_id = created.json()["id"]
+    response = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
+        "bookmaker": "Book A", "odds_american": -115,
+        "snapshot_type": "closing", "observed_at": future_time(hours=3),
+    })
+    assert response.status_code == 400
