@@ -3791,6 +3791,55 @@ def test_market_odds_persistence_retains_price_changes_without_duplicate_unchang
     assert movement["price_changed"] is True
 
 
+def test_market_odds_movement_keeps_opening_quote_when_feed_history_exceeds_old_query_cap():
+    from app.models import MarketOddsSnapshot
+
+    start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    event_start = start + timedelta(days=30)
+    rows = [
+        MarketOddsSnapshot(
+            event_key="test:nfl:long-history", sport="nfl", league="NFL",
+            event_start_at=event_start, market_type="moneyline",
+            market_name="Moneyline", selection="GB", line_value=None,
+            odds_american=-150, bookmaker="TestBook", source="test",
+            source_record_id="target-quote", snapshot_type="update",
+            observed_at=start,
+        ),
+        MarketOddsSnapshot(
+            event_key="test:nfl:long-history", sport="nfl", league="NFL",
+            event_start_at=event_start, market_type="moneyline",
+            market_name="Moneyline", selection="GB", line_value=None,
+            odds_american=-135, bookmaker="TestBook", source="test",
+            source_record_id="target-quote", snapshot_type="update",
+            observed_at=start + timedelta(days=10),
+        ),
+    ]
+    rows.extend(
+        MarketOddsSnapshot(
+            event_key=f"test:nfl:noise-{index}", sport="nfl", league="NFL",
+            event_start_at=event_start, market_type="moneyline",
+            market_name="Moneyline", selection="Home", line_value=None,
+            odds_american=-110, bookmaker="TestBook", source="test",
+            source_record_id=f"noise-{index}", snapshot_type="update",
+            observed_at=start + timedelta(minutes=index + 1),
+        )
+        for index in range(5001)
+    )
+    with TestingSessionLocal() as db:
+        db.add_all(rows)
+        db.commit()
+
+    response = client.get(
+        "/api/odds/movement",
+        params={"event_key": "test:nfl:long-history"},
+    )
+    assert response.status_code == 200
+    movement = response.json()["movements"][0]
+    assert movement["opening_odds_american"] == -150
+    assert movement["current_odds_american"] == -135
+    assert movement["snapshots"] == 2
+
+
 
 def test_market_odds_movement_reports_line_changes_and_probability_shift():
     from app.main import persist_market_odds
