@@ -850,7 +850,7 @@ def normalize_nhl_roster(payload: dict, team: str, observed_at: str | None = Non
             if isinstance(last, dict):
                 last = last.get("default") or ""
             name = str(player.get("fullName") or f"{first} {last}".strip() or player_id)
-            position = player.get("positionCode") or group.rstrip("s")
+            position = player.get("positionCode") or {"forwards": "F", "defensemen": "D", "goalies": "G"}[group]
             base = {
                 "sport": "nhl", "league": "NHL", "event_key": "",
                 "event_start_at": None, "entity_type": "player",
@@ -860,7 +860,7 @@ def normalize_nhl_roster(payload: dict, team: str, observed_at: str | None = Non
                 "context": {"team": team.upper(), "position": position, "roster_group": group},
             }
             for metric, value in (
-                ("roster_status", "active"),
+                ("roster_status", "current_roster"),
                 ("position", str(position)),
                 ("team", team.upper()),
             ):
