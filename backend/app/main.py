@@ -316,22 +316,21 @@ FRESHNESS_POLICY_SECONDS = {
 
 @app.get("/api/analysis/team-ratings")
 def get_team_ratings(
-    sport: str = Query(pattern="^(nfl|ncaab|nhl)$"),
+    sport: str = Query(pattern="^(nfl|ncaab|nhl|football|basketball|hockey|baseball|soccer)$"),
+    league: str | None = Query(default=None, min_length=1, max_length=100),
     limit: int = Query(default=50000, ge=1, le=100000),
     db: Session = Depends(get_db),
 ):
-    """Return exploratory Elo ratings derived from the normalized completed-game store."""
-    observations = db.execute(
-        select(DataObservation)
-        .where(
-            DataObservation.sport == sport,
-            DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
-        )
-        .order_by(DataObservation.observed_at.desc())
-        .limit(limit)
-    ).scalars().all()
+    """Return exploratory Elo ratings, optionally restricted to one league."""
+    query = select(DataObservation).where(
+        DataObservation.sport == sport,
+        DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
+    )
+    if league:
+        query = query.where(DataObservation.league == league)
+    observations = db.execute(query.order_by(DataObservation.observed_at.desc()).limit(limit)).scalars().all()
     result = calculate_elo_ratings(observations)
-    result.update({"sport": sport, "checked_at": datetime.now(timezone.utc).isoformat(),
+    result.update({"sport": sport, "league": league, "checked_at": datetime.now(timezone.utc).isoformat(),
                    "source_observations": len(observations)})
     return result
 
@@ -339,7 +338,8 @@ def get_team_ratings(
 
 @app.get("/api/analysis/matchup")
 def analyze_matchup(
-    sport: str = Query(pattern="^(nfl|ncaab|nhl)$"),
+    sport: str = Query(pattern="^(nfl|ncaab|nhl|football|basketball|hockey|baseball|soccer)$"),
+    league: str | None = Query(default=None, min_length=1, max_length=100),
     home_team_id: str = Query(min_length=1, max_length=180),
     away_team_id: str = Query(min_length=1, max_length=180),
     home_odds_american: int | None = Query(default=None),
@@ -353,15 +353,13 @@ def analyze_matchup(
     for odds in (home_odds_american, away_odds_american):
         if odds is not None and (odds == 0 or abs(odds) < 100 or abs(odds) > 100000):
             raise HTTPException(status_code=400, detail="American odds must be at least +100 or -100.")
-    observations = db.execute(
-        select(DataObservation)
-        .where(
-            DataObservation.sport == sport,
-            DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
-        )
-        .order_by(DataObservation.observed_at.desc())
-        .limit(100000)
-    ).scalars().all()
+    query = select(DataObservation).where(
+        DataObservation.sport == sport,
+        DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
+    )
+    if league:
+        query = query.where(DataObservation.league == league)
+    observations = db.execute(query.order_by(DataObservation.observed_at.desc()).limit(100000)).scalars().all()
     rating_data = calculate_elo_ratings(observations)
     by_id = {team["team_id"]: team for team in rating_data["teams"]}
     home = by_id.get(home_team_id)
@@ -392,6 +390,7 @@ def analyze_matchup(
     enough_history = home_games >= minimum_games and away_games >= minimum_games
     return {
         "sport": sport,
+        "league": league,
         "home_team": {"team_id": home_team_id, "elo": round(home_elo, 1), "games_played": home_games,
                       "model_win_probability_percent": round(home_probability * 100, 2)},
         "away_team": {"team_id": away_team_id, "elo": round(away_elo, 1), "games_played": away_games,
