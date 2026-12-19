@@ -1966,3 +1966,34 @@ def test_league_edge_scan_ranks_segments_and_enforces_sample_gate():
     assert lower["net_profit"] == 56.0
     assert lower["win_rate_95_ci_low_percent"] < lower["win_rate_percent"]
     assert small["sample_gate_passed"] is False
+
+
+def test_league_specific_elo_ratings_accept_international_soccer():
+    from app.models import DataObservation
+    db = TestingSessionLocal()
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    for index in range(3):
+        event = f"eng2-{index}"
+        stamp = start + timedelta(days=index)
+        db.add_all([
+            DataObservation(sport="soccer", league="eng.2", event_key=event, event_start_at=stamp,
+                entity_type="event", entity_id=event, entity_name="Club A v Club B",
+                metric="game_status", value_text="Final", source="test", source_record_id=f"{event}:s",
+                observed_at=stamp, context={}),
+            DataObservation(sport="soccer", league="eng.2", event_key=event, event_start_at=stamp,
+                entity_type="team", entity_id="A", entity_name="Club A", metric="home_score",
+                value_number=2, unit="goals", source="test", source_record_id=f"{event}:h",
+                observed_at=stamp, context={}),
+            DataObservation(sport="soccer", league="eng.2", event_key=event, event_start_at=stamp,
+                entity_type="team", entity_id="B", entity_name="Club B", metric="away_score",
+                value_number=0, unit="goals", source="test", source_record_id=f"{event}:a",
+                observed_at=stamp, context={}),
+        ])
+    db.commit()
+    db.close()
+    response = client.get("/api/analysis/team-ratings", params={"sport": "soccer", "league": "eng.2"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["league"] == "eng.2"
+    assert result["games_included"] == 3
+    assert result["teams_rated"] == 2
