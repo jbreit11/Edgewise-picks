@@ -3667,15 +3667,20 @@ def test_nfl_team_stats_are_game_scoped_and_prop_baseline_shows_team_level_defen
 
     base = datetime(2026, 9, 10, tzinfo=timezone.utc)
     with TestingSessionLocal() as db:
-        for index, yards in enumerate((275, 225)):
+        # Deliberately make ingest order disagree with game order. "Last five"
+        # must follow the actual NFL week encoded in the canonical event key.
+        for index, yards in enumerate((100, 200, 300, 400, 500, 600)):
+            week = index + 1
+            event_key = f"nfl:2026_{week:02d}_OFF_BBB"
+            observed_at = base + timedelta(days=5 - index)
             db.add(DataObservation(
                 sport="nfl", league="NFL", entity_type="team", entity_id=f"OFF{index}",
                 entity_name=f"Offense {index}", metric="passing_yards",
                 value_number=yards, unit="yards", source="nflverse",
-                source_record_id=f"team-game-{index}", event_key=f"nfl:game-{index}",
-                observed_at=base + timedelta(days=index),
+                source_record_id=f"team-game-{index}", event_key=event_key,
+                observed_at=observed_at,
                 context={
-                    "stat_scope": "game", "game_id": f"game-{index}",
+                    "stat_scope": "game", "game_id": event_key,
                     "team": f"OFF{index}", "opponent_team_id": "BBB",
                     "opponent_team": "BBB",
                 },
@@ -3684,8 +3689,8 @@ def test_nfl_team_stats_are_game_scoped_and_prop_baseline_shows_team_level_defen
                 sport="nfl", league="NFL", entity_type="player", entity_id="nfl-player-1",
                 entity_name="Example Receiver", metric="receiving_yards",
                 value_number=70 + index, unit="yards", source="nflverse",
-                source_record_id=f"player-game-{index}", event_key=f"nfl:game-{index}",
-                observed_at=base + timedelta(days=index),
+                source_record_id=f"player-game-{index}", event_key=event_key,
+                observed_at=observed_at,
                 context={
                     "stat_scope": "game", "game_date": (base + timedelta(days=index)).date().isoformat(),
                     "opponent_team_id": "BBB", "opponent_team": "BBB",
@@ -3703,8 +3708,9 @@ def test_nfl_team_stats_are_game_scoped_and_prop_baseline_shows_team_level_defen
     assert len(data["opponent_defense"]) == 1
     defense = data["opponent_defense"][0]
     assert defense["team_id"] == "BBB"
-    assert defense["games_sampled"] == 2
-    assert defense["offensive_production_allowed"]["passing_yards"]["average_allowed"] == 250
+    assert defense["games_sampled"] == 6
+    assert defense["offensive_production_allowed"]["passing_yards"]["average_allowed"] == 350
+    assert defense["offensive_production_allowed"]["passing_yards"]["last_5_average"] == 400
     assert "Not position-specific" in defense["note"]
 
 
