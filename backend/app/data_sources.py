@@ -915,6 +915,52 @@ def normalize_nhl_roster(payload: dict, team: str, observed_at: str | None = Non
     return output
 
 
+def normalize_nhl_boxscore(payload: dict, game_id: int, observed_at: str | None = None) -> list[dict]:
+    """Normalize NHL per-game skater and goalie box-score stats for safe prop settlement."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    event_key = f"nhl:{game_id}"
+    player_stats = payload.get("playerByGameStats") or {}
+    rows = []
+    for side in ("awayTeam", "homeTeam"):
+        team_stats = player_stats.get(side) or {}
+        for group in ("forwards", "defense", "defensemen", "goalies"):
+            players = team_stats.get(group) or []
+            for player in players:
+                if not isinstance(player, dict):
+                    continue
+                player_id = player.get("playerId") or player.get("id")
+                if player_id is None:
+                    continue
+                raw_name = player.get("name") or player.get("playerName") or ""
+                if isinstance(raw_name, dict):
+                    raw_name = raw_name.get("default") or raw_name.get("full") or ""
+                name = str(raw_name).strip()
+                for metric, raw in player.items():
+                    if metric in {"playerId", "id", "name", "playerName", "position", "sweaterNumber"}:
+                        continue
+                    if isinstance(raw, bool) or raw in (None, ""):
+                        continue
+                    try:
+                        number = float(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if not math.isfinite(number):
+                        continue
+                    rows.append({
+                        "sport": "nhl", "league": "NHL", "event_key": event_key,
+                        "event_start_at": payload.get("startTimeUTC"),
+                        "entity_type": "player", "entity_id": str(player_id),
+                        "entity_name": name or str(player_id), "metric": str(metric).casefold(),
+                        "value_number": number, "value_text": None, "unit": "",
+                        "source": "nhl_web_api",
+                        "source_record_id": f"{event_key}:{player_id}:{metric}",
+                        "observed_at": timestamp,
+                        "context": {"stat_scope": "game", "game_id": str(game_id),
+                                    "team_side": side, "player_group": group},
+                    })
+    return rows
+
+
 def normalize_nhl_player_landing(payload: dict, player_id: int, observed_at: str | None = None) -> list[dict]:
     """Flatten numeric NHL player landing stats while preserving their source path."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
