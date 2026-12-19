@@ -1564,7 +1564,7 @@ def refresh_priority_sports_data(
         if sport == "nfl":
             result = nflverse_data(resource, season)
             observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
-            if resource == "player_stats":
+            if resource in {"player_stats", "snap_counts"}:
                 schedule_result = nflverse_data("schedules", season)
                 today = datetime.now(timezone.utc).date()
                 recent_schedule_rows = []
