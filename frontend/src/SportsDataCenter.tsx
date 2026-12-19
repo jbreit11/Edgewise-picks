@@ -10,6 +10,7 @@ type Game = {
 };
 type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
 type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
+type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; newest_observation_at: string | null; metrics: { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> }[] };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -119,6 +120,26 @@ export default function SportsDataCenter() {
   const [qualityLoading, setQualityLoading] = useState(false);
   const [qualityError, setQualityError] = useState('');
   const [qualityCheckedAt, setQualityCheckedAt] = useState('');
+  const [playerQuery, setPlayerQuery] = useState('');
+  const [playerSport, setPlayerSport] = useState('all');
+  const [players, setPlayers] = useState<PlayerProfile[] | null>(null);
+  const [playerLoading, setPlayerLoading] = useState(false);
+  const [playerError, setPlayerError] = useState('');
+
+  async function searchPlayers() {
+    if (!API_BASE) { setPlayerError('The backend must be hosted before player search can run.'); return; }
+    if (playerQuery.trim().length < 2) { setPlayerError('Enter at least two letters of a player name.'); return; }
+    setPlayerLoading(true); setPlayerError('');
+    try {
+      const params = new URLSearchParams({q: playerQuery.trim()});
+      if (playerSport !== 'all') params.set('sport', playerSport);
+      const response = await fetch(API_BASE + '/api/data/players?' + params.toString());
+      if (!response.ok) throw new Error('Player search failed (' + response.status + ').');
+      const payload = await response.json();
+      setPlayers(Array.isArray(payload.players) ? payload.players : []);
+    } catch (err) { setPlayerError(err instanceof Error ? err.message : 'Could not search player data.'); }
+    finally { setPlayerLoading(false); }
+  }
 
   async function loadDataQuality() {
     if (!API_BASE) { setQualityError('The backend must be hosted before data-health checks can run.'); return; }
@@ -200,6 +221,24 @@ export default function SportsDataCenter() {
           </tbody></table></div> : <p className="muted smallnote">No usable American-odds lines returned for this game.</p>}
         </div>}
       </article>)}
+    </div>
+    <div className="panel player-explorer">
+      <div className="panelhead"><div><h3>Player statistics explorer</h3><p className="muted smallnote">Search normalized player stats already stored in Edgewise. This does not pretend an unconnected provider has data.</p></div></div>
+      <div className="sports-controls">
+        <label>Player name<input value={playerQuery} onChange={e => setPlayerQuery(e.target.value)} onKeyDown={e => {if (e.key === 'Enter') searchPlayers();}} placeholder="Search player name"/></label>
+        <label>Sport<select value={playerSport} onChange={e => setPlayerSport(e.target.value)}>
+          <option value="all">All sports</option><option value="football">Football</option><option value="basketball">Basketball</option><option value="hockey">Hockey</option><option value="baseball">Baseball</option><option value="soccer">Soccer</option>
+        </select></label>
+        <button type="button" className="primary" disabled={playerLoading} onClick={searchPlayers}>{playerLoading ? 'Searching…' : 'Search player stats'}</button>
+      </div>
+      {playerError && <p className="error">{playerError}</p>}
+      {players && (players.length ? <div className="sports-games">{players.map(player => <article className="sports-game" key={player.sport + ':' + player.league + ':' + player.player_id}>
+        <div className="sports-game-top"><strong>{player.player_name}</strong><span className="status">{player.sport.toUpperCase()} · {player.league || 'League unspecified'}</span></div>
+        <p className="muted smallnote">{player.metric_count} metrics · Latest observation {player.newest_observation_at ? new Date(player.newest_observation_at).toLocaleString() : 'unknown'}</p>
+        <div className="tablewrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Source</th><th>Updated</th></tr></thead><tbody>
+          {player.metrics.map(metric => <tr key={metric.metric}><td>{metric.metric.replaceAll('_', ' ')}</td><td>{metric.value_number ?? metric.value_text ?? '—'} {metric.unit}</td><td>{metric.source}</td><td>{new Date(metric.observed_at).toLocaleString()}</td></tr>)}
+        </tbody></table></div>
+      </article>)}</div> : <p className="muted">No player records matched. No match means no matching ingested data—not a zero stat line.</p>)}
     </div>
     <div className="panel data-health">
       <div className="panelhead"><div><h3>Data health monitor</h3><p className="muted smallnote">Checks the freshness of data already stored by Edgewise. A fresh timestamp does not guarantee accuracy or completeness.</p></div><button type="button" disabled={qualityLoading} onClick={loadDataQuality}>{qualityLoading ? 'Checking…' : 'Check data health'}</button></div>
