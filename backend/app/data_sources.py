@@ -26,7 +26,7 @@ PROVIDERS = [
         "id": "sportscore",
         "name": "SportScore",
         "sports": ["soccer", "basketball", "cricket", "tennis"],
-        "data": ["fixtures", "live_scores", "match_details", "standings", "top_scorers", "some_player_stats"],
+        "data": ["fixtures", "live_scores", "match_details", "standings", "top_scorers", "player_profiles", "basketball_player_leaders", "team_leaders", "tournament_brackets", "match_trackers"],
         "access": "No API key on attribution tier",
         "freshness": "Responses documented as edge-cached for about 60 seconds",
         "limitations": "Requires visible SportScore attribution link. Coverage and available player stats vary by sport.",
@@ -94,8 +94,8 @@ def scoreboard(sport: str, date_value: str | None = None) -> dict:
         params = urlencode({"sportId": 1, "date": day, "hydrate": "team,linescore"})
         url = f"https://statsapi.mlb.com/api/v1/schedule?{params}"
         provider = "mlb_stats_api"
-    elif sport in {"soccer", "basketball"}:
-        params = urlencode({"sport": "football" if sport == "soccer" else "basketball", "limit": 50})
+    elif sport in {"soccer", "basketball", "cricket", "tennis"}:
+        params = urlencode({"sport": "football" if sport == "soccer" else sport, "limit": 50})
         url = f"https://sportscore.com/api/widget/matches/?{params}"
         provider = "sportscore"
     else:
@@ -110,4 +110,60 @@ def scoreboard(sport: str, date_value: str | None = None) -> dict:
         "attribution_required": provider == "sportscore",
         "data": payload,
         "note": "Raw provider response is returned with source and retrieval time. Confirm event status and timestamps before using it for betting decisions.",
+    }
+
+
+
+SPORTSCORE_RESOURCES = {
+    "match": "match",
+    "team": "team",
+    "standings": "standings",
+    "topscorers": "topscorers",
+    "player": "player",
+    "leaders": "leaders",
+    "team-leaders": "team-leaders",
+    "bracket": "bracket",
+    "tracker": "tracker",
+}
+
+
+def sportscore_data(
+    resource: str,
+    sport: str,
+    slug: str | None = None,
+    match_id: str | None = None,
+    limit: int = 20,
+    stat: str | None = None,
+) -> dict:
+    """Fetch one documented SportScore resource with source attribution."""
+    if resource not in SPORTSCORE_RESOURCES:
+        raise ValueError("Unsupported SportScore resource.")
+    supported_sports = {"football", "soccer", "basketball", "cricket", "tennis"}
+    provider_sport = "football" if sport == "soccer" else sport
+    if provider_sport not in supported_sports:
+        raise ValueError("SportScore does not document this sport.")
+    if resource in {"team", "standings", "topscorers", "player", "leaders", "team-leaders", "bracket"} and not slug:
+        raise ValueError("This resource requires a competition, team, or player slug.")
+    if resource in {"match", "tracker"} and not match_id and not slug:
+        raise ValueError("This resource requires a match id or slug.")
+    params = {"sport": provider_sport}
+    if slug:
+        params["slug"] = slug
+    if match_id:
+        params["id"] = match_id
+    if resource in {"team", "topscorers", "leaders", "team-leaders"}:
+        params["limit"] = str(limit)
+    if stat:
+        params["stat"] = stat
+    url = f"https://sportscore.com/api/widget/{SPORTSCORE_RESOURCES[resource]}/?{urlencode(params)}"
+    payload = _get_json(url)
+    return {
+        "provider": "sportscore",
+        "resource": resource,
+        "sport": sport,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url,
+        "attribution_required": True,
+        "data": payload,
+        "note": "SportScore requires a visible Powered by SportScore attribution link. Coverage varies by competition and sport.",
     }
