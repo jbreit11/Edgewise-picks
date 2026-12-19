@@ -2107,7 +2107,9 @@ def backtest_straight_bets(
         "market_type": market_type, "sport": sport, "league": league,
         "bookmaker": bookmaker, "market_name": market_name,
         "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
-        "bets_tested": len(rows), "wins": wins, "losses": losses, "pushes": pushes,
+        "bets_tested": len(rows),
+        "unique_events_tested": len({row.event_key for row in rows}),
+        "wins": wins, "losses": losses, "pushes": pushes,
         "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
         "win_rate_95_ci_low_percent": wilson_interval_percent(wins, losses)[0],
         "win_rate_95_ci_high_percent": wilson_interval_percent(wins, losses)[1],
@@ -2139,5 +2141,5 @@ def backtest_straight_bets(
             }
             for tier, tier_stake in STAKE_BY_TIER.items()
         ],
-        "data_note": "Historical closing-line straight bets only. Both sides are imported as separate selections; spreads, totals, moneylines and player props are analyzed independently. Results depend on imported data coverage and are not a prediction of future performance.",
+        "data_note": "Historical closing-line straight-bet quote records only. Bets tested counts bookmaker/selection records, while unique_events_tested counts distinct games. Multiple books or opposing selections from one game are not independent observations, so the displayed Wilson interval is quote-level and may overstate statistical certainty. Both sides are imported as separate selections; spreads, totals, moneylines and player props are analyzed independently. Results depend on imported data coverage and are not a prediction of future performance.",
     }
