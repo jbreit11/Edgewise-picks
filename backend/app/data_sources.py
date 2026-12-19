@@ -1082,6 +1082,95 @@ def normalize_nhl_leaders(payload: dict, resource: str, observed_at: str | None 
             })
     return rows
 
+
+def espn_ncaab_event_summary(event_id: str) -> dict:
+    """Fetch one ESPN men's college basketball event summary/box score."""
+    if not str(event_id).isdigit():
+        raise ValueError("ESPN event id must contain digits only.")
+    url = f"https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary?event={event_id}"
+    payload = _get_json(url)
+    return {
+        "provider": "espn_public_data", "sport": "ncaab", "event_id": str(event_id),
+        "checked_at": datetime.now(timezone.utc).isoformat(), "source_url": url,
+        "attribution_required": True, "data": payload,
+        "note": "Undocumented public ESPN event summary. Player box-score availability and reuse rights are not guaranteed.",
+    }
+
+
+def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
+                                   observed_at: str | None = None) -> list[dict]:
+    """Normalize ESPN college basketball player box-score rows as game-scoped observations."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    event_key = f"espn:basketball:mens-college-basketball:{event_id}"
+    boxscore = payload.get("boxscore") or {}
+    output = []
+    for team_block in boxscore.get("players", []) if isinstance(boxscore, dict) else []:
+        if not isinstance(team_block, dict):
+            continue
+        team = team_block.get("team") or {}
+        team_id = str(team.get("id") or team.get("abbreviation") or team.get("displayName") or "")
+        team_name = str(team.get("displayName") or team.get("name") or team_id)
+        for group in team_block.get("statistics", []) or []:
+            if not isinstance(group, dict):
+                continue
+            keys = group.get("keys") or group.get("labels") or []
+            labels = group.get("labels") or keys
+            for athlete_row in group.get("athletes", []) or []:
+                if not isinstance(athlete_row, dict):
+                    continue
+                athlete = athlete_row.get("athlete") or {}
+                player_id = athlete.get("id") or athlete_row.get("id")
+                if player_id is None:
+                    continue
+                player_name = athlete.get("displayName") or athlete.get("fullName") or athlete.get("shortName") or str(player_id)
+                raw_stats = athlete_row.get("stats") or athlete_row.get("statistics") or []
+                if isinstance(raw_stats, dict):
+                    pairs = list(raw_stats.items())
+                elif isinstance(raw_stats, list):
+                    pairs = []
+                    for index, raw in enumerate(raw_stats):
+                        key = str(keys[index]) if index < len(keys) else ""
+                        label = str(labels[index]) if index < len(labels) else key
+                        pairs.append((key or label, raw))
+                else:
+                    continue
+                for raw_key, raw_value in pairs:
+                    if raw_value in (None, "", "--", "-", "—") or isinstance(raw_value, (dict, list, bool)):
+                        continue
+                    key = str(raw_key or "").strip()
+                    metric = re.sub(r"[^a-z0-9]+", "_", key.casefold()).strip("_")[:100]
+                    if not metric:
+                        continue
+                    text_value = str(raw_value).strip()
+                    unit = "%" if text_value.endswith("%") else ""
+                    numeric_text = text_value[:-1].strip() if unit else text_value
+                    if re.fullmatch(r"\d{1,2}:\d{2}", numeric_text):
+                        minutes, seconds = numeric_text.split(":")
+                        number = int(minutes) + int(seconds) / 60
+                        unit = "minutes"
+                    else:
+                        try:
+                            number = float(numeric_text.replace(",", ""))
+                        except (TypeError, ValueError):
+                            continue
+                    if not math.isfinite(number):
+                        continue
+                    output.append({
+                        "sport": "ncaab", "league": "NCAA Men's Division I",
+                        "event_key": event_key, "event_start_at": payload.get("header", {}).get("competitions", [{}])[0].get("date") if isinstance(payload.get("header"), dict) else None,
+                        "entity_type": "player", "entity_id": str(player_id),
+                        "entity_name": str(player_name), "metric": metric,
+                        "value_number": number, "value_text": None, "unit": unit,
+                        "source": "espn_public_data",
+                        "source_record_id": f"{event_key}:{player_id}:{metric}"[:180],
+                        "observed_at": timestamp,
+                        "context": {"stat_scope": "game", "game_id": str(event_id),
+                                    "team_id": team_id, "team": team_name,
+                                    "stat_group": group.get("name") or group.get("displayName")},
+                    })
+    return output
+
+
 def ncaa_basketball_data(resource: str, date_value: str | None = None, season: int | None = None, game_id: int | None = None, stat_path: str | None = None) -> dict:
     """Fetch NCAA men's Division I basketball scores, schedules or rankings."""
     base = "https://ncaa-api.henrygd.me"
