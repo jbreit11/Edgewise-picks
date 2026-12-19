@@ -52,7 +52,7 @@ function readPlayers(csv: string): PlayerRow[] {
   const rows = parseCsv(csv);
   if (rows.length < 2) throw new Error('The CSV needs a header row and at least one player row.');
   const headers = rows[0];
-  const nameCol = findColumn(headers, ['name', 'player', 'nickname', 'playername']);
+  const nameCol = findColumn(headers, ['name', 'player', 'nickname', 'playername', 'nameid']);
   const firstCol = findColumn(headers, ['firstname', 'first']);
   const lastCol = findColumn(headers, ['lastname', 'last']);
   const positionCol = findColumn(headers, ['position', 'rosterposition', 'rosterpos']);
@@ -121,8 +121,8 @@ export default function FantasyDFS() {
       <h2>NFL DFS salary lab</h2>
       <p className="muted">Import a salary CSV you download from DraftKings or FanDuel. The file stays in this browser; no paid data feed is required.</p>
       <div className="category-switch">
-        <button className={platform === 'DraftKings' ? 'active' : ''} onClick={() => setPlatform('DraftKings')}>DraftKings</button>
-        <button className={platform === 'FanDuel' ? 'active' : ''} onClick={() => setPlatform('FanDuel')}>FanDuel</button>
+        <button className={platform === 'DraftKings' ? 'active' : ''} onClick={() => { setPlatform('DraftKings'); setSalaryCap(50000); }}>DraftKings</button>
+        <button className={platform === 'FanDuel' ? 'active' : ''} onClick={() => { setPlatform('FanDuel'); setSalaryCap(60000); }}>FanDuel</button>
       </div>
       <label className="dfs-upload">Choose {platform} salary CSV
         <input type="file" accept=".csv,text/csv" onChange={event => importFile(event.target.files?.[0])}/>
