@@ -1657,13 +1657,19 @@ def settle_market_history(
                 is_tied = home.value_number == away.value_number
                 is_three_way_soccer = quote.sport == "soccer"
                 if selection_key in home_keys:
-                    result = "win" if home.value_number > away.value_number else (
-                        "loss" if is_three_way_soccer and is_tied else "loss" if home.value_number < away.value_number else "push"
-                    )
+                    if home.value_number > away.value_number:
+                        result = "win"
+                    elif is_tied and not is_three_way_soccer:
+                        result = "push"
+                    else:
+                        result = "loss"
                 elif selection_key in away_keys:
-                    result = "win" if away.value_number > home.value_number else (
-                        "loss" if is_three_way_soccer and is_tied else "loss" if away.value_number < home.value_number else "push"
-                    )
+                    if away.value_number > home.value_number:
+                        result = "win"
+                    elif is_tied and not is_three_way_soccer:
+                        result = "push"
+                    else:
+                        result = "loss"
                 elif selection_key in {"draw", "tie"}:
                     # In three-way soccer moneylines, a draw is its own outcome, not a push.
                     result = "win" if is_tied else "loss"
