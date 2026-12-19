@@ -3070,3 +3070,47 @@ def test_nhl_boxscore_refresh_persists_game_player_stats(monkeypatch):
     })
     assert saved.status_code == 200
     assert len(saved.json()) >= 3
+
+
+def test_nhl_bulk_boxscore_refresh_only_fetches_live_or_final_games(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    calls = []
+    scoreboard = {
+        "games": [
+            {"id": 2026020999, "gameState": "LIVE",
+             "startTimeUTC": "2026-12-19T23:00:00Z",
+             "awayTeam": {"abbrev": "EDM", "name": {"default": "Edmonton"}, "score": 2},
+             "homeTeam": {"abbrev": "CHI", "name": {"default": "Chicago"}, "score": 1}},
+            {"id": 2026021000, "gameState": "FUT",
+             "startTimeUTC": "2026-12-20T01:00:00Z",
+             "awayTeam": {"abbrev": "BOS", "name": {"default": "Boston"}},
+             "homeTeam": {"abbrev": "NYR", "name": {"default": "New York Rangers"}}},
+        ]
+    }
+    boxscore = {
+        "playerByGameStats": {
+            "awayTeam": {"forwards": [{
+                "playerId": 8478402, "name": {"default": "Connor McDavid"},
+                "goals": 1, "points": 2, "shots": 4,
+            }], "defense": [], "goalies": []},
+            "homeTeam": {"forwards": [], "defense": [], "goalies": []},
+        }
+    }
+
+    def fake_nhl_data(resource, date_value=None, game_id=None, team=None, player_id=None):
+        calls.append((resource, game_id))
+        data = scoreboard if resource == "score" else boxscore
+        return {
+            "provider": "nhl_web_api", "resource": resource, "data": data,
+            "checked_at": "2026-12-20T02:00:00+00:00",
+            "source_url": f"https://example.test/{resource}",
+        }
+
+    monkeypatch.setattr(main_module, "nhl_data", fake_nhl_data)
+    response = client.post(
+        "/api/data/pro/nhl/boxscores/refresh?date=2026-12-19",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert calls == [("score", None), ("boxscore", 2026020999)]
+    assert response.json()["observations_inserted"] >= 6
