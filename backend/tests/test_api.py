@@ -693,3 +693,25 @@ def test_event_weather_rejects_forecast_beyond_sixteen_days(monkeypatch):
     target_date = (datetime.now(timezone.utc).date() + timedelta(days=17)).isoformat()
     with pytest.raises(ValueError, match="up to 16 days"):
         data_sources.event_weather(42.27, -89.09, target_date)
+
+
+
+def test_event_weather_uses_archive_supported_variables_for_past_games(monkeypatch):
+    target_date = (datetime.now(timezone.utc).date() - timedelta(days=7)).isoformat()
+    captured = {}
+    def fake_get_json(url):
+        captured["url"] = url
+        return {
+            "timezone": "America/Chicago",
+            "hourly": {
+                "time": [f"{target_date}T19:00"],
+                "temperature_2m": [35],
+                "precipitation": [0.02],
+            },
+        }
+    monkeypatch.setattr(data_sources, "_get_json", fake_get_json)
+    result = data_sources.event_weather(42.27, -89.09, target_date, 19)
+    assert result["data_type"] == "historical_observation"
+    assert "archive-api.open-meteo.com" in captured["url"]
+    assert "precipitation_probability" not in captured["url"]
+    assert result["event_conditions"]["temperature_2m"] == 35
