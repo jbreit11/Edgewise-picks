@@ -1,0 +1,28 @@
+name: Refresh MLB scoreboard data
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh today's MLB scoreboard
+        env:
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: add EDGEWISE_API_URL and HISTORICAL_IMPORT_KEY repository secrets after the API is hosted."
+            exit 0
+          fi
+          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('America/New_York')).date().isoformat())")
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --request POST \
+            --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+            "$EDGEWISE_API_URL/api/data/mlb/scoreboard/refresh?date=$GAME_DATE"
