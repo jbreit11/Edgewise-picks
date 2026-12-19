@@ -9,7 +9,9 @@ function dec(n:number){return n>0?1+n/100:1+100/Math.abs(n);}
 function american(d:number){return d>=2?Math.round((d-1)*100):Math.round(-100/(d-1));}
 function combo(legs:Leg[]){return american(legs.reduce((v,l)=>v*dec(validOdds(l.odds)??-110),1));}
 function winProfit(stake:number,odds:number){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
-function cash(n:number){return (n<0?'-':'')+' const [category,setCategory]=useState<Category>('favorites');
+function cash(n:number){return (n<0?'-':'')+'export default function MoneylineParlays(){
+ const [parlays,setParlays]=useState<Parlay[]>(readSavedParlays);
+ const [category,setCategory]=useState<Category>('favorites');
  const [stake,setStake]=useState('10');
  const [legs,setLegs]=useState<Leg[]>([blankLeg()]);
  const [error,setError]=useState('');
@@ -43,7 +45,7 @@ function readSavedParlays():Parlay[]{
 }
 function saveParlays(value:Parlay[]){try{localStorage.setItem('ew-moneyline-parlays',JSON.stringify(value));}catch{/* Keep this session usable if browser storage is unavailable. */}}
 export default function MoneylineParlays(){
- const [parlays,setParlays]=useState<Parlay[]>(readSavedParlays);
+ const [parlays,setParlays]=useState<Parlay[]>(()=>JSON.parse(localStorage.getItem('ew-moneyline-parlays')||'[]'));
  const [category,setCategory]=useState<Category>('favorites');
  const [stake,setStake]=useState('10');
  const [legs,setLegs]=useState<Leg[]>([blankLeg()]);
