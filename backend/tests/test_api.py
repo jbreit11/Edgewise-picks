@@ -1847,7 +1847,7 @@ def test_espn_odds_refresh_persists_and_lists_market_quotes(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["quotes_inserted"] == 2
-    quotes = client.get("/api/odds", params={"sport": "nfl", "event_key": "espn:nfl:401999999"})
+    quotes = client.get("/api/odds", params={"sport": "nfl", "event_key": "espn:nfl:nfl:401999999"})
     assert quotes.status_code == 200
     assert len(quotes.json()) == 2
     assert {row["selection"] for row in quotes.json()} == {"GB", "CHI"}
