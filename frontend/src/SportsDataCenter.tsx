@@ -9,6 +9,7 @@ type Game = {
   status: string;
 };
 type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
+type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -114,6 +115,21 @@ export default function SportsDataCenter() {
   const [loadingOdds, setLoadingOdds] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [quality, setQuality] = useState<QualityRow[] | null>(null);
+  const [qualityLoading, setQualityLoading] = useState(false);
+  const [qualityError, setQualityError] = useState('');
+
+  async function loadDataQuality() {
+    if (!API_BASE) { setQualityError('The backend must be hosted before data-health checks can run.'); return; }
+    setQualityLoading(true); setQualityError('');
+    try {
+      const response = await fetch(API_BASE + '/api/data/quality');
+      if (!response.ok) throw new Error('Data-health request failed (' + response.status + ').');
+      const payload = await response.json();
+      setQuality(Array.isArray(payload.summary) ? payload.summary : []);
+    } catch (err) { setQualityError(err instanceof Error ? err.message : 'Could not load data health.'); }
+    finally { setQualityLoading(false); }
+  }
 
   async function loadScoreboard() {
     if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
@@ -182,6 +198,13 @@ export default function SportsDataCenter() {
           </tbody></table></div> : <p className="muted smallnote">No usable American-odds lines returned for this game.</p>}
         </div>}
       </article>)}
+    </div>
+    <div className="panel data-health">
+      <div className="panelhead"><div><h3>Data health monitor</h3><p className="muted smallnote">Checks the freshness of data already stored by Edgewise. A fresh timestamp does not guarantee accuracy or completeness.</p></div><button type="button" disabled={qualityLoading} onClick={loadDataQuality}>{qualityLoading ? 'Checking…' : 'Check data health'}</button></div>
+      {qualityError && <p className="error">{qualityError}</p>}
+      {quality && (quality.length ? <div className="tablewrap"><table><thead><tr><th>Sport / metric</th><th>Source</th><th>Records</th><th>Newest update</th><th>Status</th></tr></thead><tbody>
+        {quality.map((item, index) => <tr key={item.sport + item.source + item.metric + index}><td><b>{item.sport}</b><br/><small>{item.metric}{item.used_default_freshness_policy ? ' · default freshness rule' : ''}</small></td><td>{item.source}</td><td>{item.observations.toLocaleString()}</td><td>{item.newest_observed_at ? new Date(item.newest_observed_at).toLocaleString() : '—'}</td><td className={item.freshness === 'fresh' ? 'positive' : 'negative'}>{item.freshness === 'fresh' ? 'Fresh' : 'Stale'}</td></tr>)}
+      </tbody></table></div> : <p className="muted">No normalized observations have been stored yet. This is a real empty result, not an assumed healthy feed.</p>)}
     </div>
     <p className="backtest-note">ESPN is a public, mostly undocumented feed. SportAPI uses a server-side free key and supplies scores/statistics but no bookmaker odds. Coverage and reuse terms must be checked before monetization; Edgewise never invents missing lines.</p>
   </section>;
