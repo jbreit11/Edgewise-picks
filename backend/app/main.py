@@ -1210,6 +1210,63 @@ def get_player_prop_baseline(
         })
     opponent_splits.sort(key=lambda item: (-item["games"], item["opponent_team"].lower()))
 
+    # NFL opponent defense context is derived by reversing each opponent's
+    # own offensive team-game totals. Team aggregates cannot identify position.
+    opponent_defense = []
+    if sport.strip().lower() == "nfl":
+        opponent_ids = {
+            str((row.context or {}).get("opponent_team_id"))
+            for row in games if (row.context or {}).get("opponent_team_id")
+        }
+        allowed_metrics = {
+            "passing_yards", "passing_tds", "passing_attempts", "completions",
+            "rushing_yards", "rushing_tds", "rushing_attempts",
+            "receiving_yards", "receiving_tds", "receptions",
+            "total_yards", "points", "sacks_suffered", "interceptions",
+            "fumbles_lost", "turnovers",
+        }
+        if opponent_ids:
+            team_rows = db.execute(
+                select(DataObservation).where(
+                    DataObservation.sport == "nfl",
+                    DataObservation.entity_type == "team",
+                    DataObservation.source == "nflverse",
+                    DataObservation.metric.in_(allowed_metrics),
+                    DataObservation.event_key.is_not(None),
+                ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(12000)
+            ).scalars().all()
+            defense_values = {}
+            defense_names = {}
+            defense_games = {}
+            for team_row in team_rows:
+                context = team_row.context or {}
+                defense_id = str(context.get("opponent_team_id") or "")
+                game_key = str(team_row.event_key or "")
+                if defense_id not in opponent_ids or not game_key or team_row.value_number is None:
+                    continue
+                metric_key = team_row.metric
+                defense_values.setdefault(defense_id, {}).setdefault(metric_key, {}).setdefault(
+                    game_key, float(team_row.value_number)
+                )
+                defense_names[defense_id] = context.get("opponent_team") or defense_id
+                defense_games.setdefault(defense_id, set()).add(game_key)
+            for defense_id in sorted(opponent_ids):
+                metric_summaries = {}
+                for metric_key, by_game in defense_values.get(defense_id, {}).items():
+                    sample = list(by_game.values())
+                    metric_summaries[metric_key] = {
+                        "games": len(sample),
+                        "average_allowed": round(sum(sample) / len(sample), 2) if sample else None,
+                        "last_5_average": round(sum(sample[:5]) / len(sample[:5]), 2) if sample else None,
+                    }
+                opponent_defense.append({
+                    "team_id": defense_id,
+                    "team": defense_names.get(defense_id, defense_id),
+                    "games_sampled": len(defense_games.get(defense_id, set())),
+                    "offensive_production_allowed": metric_summaries,
+                    "note": "Team-level opponent production allowed. Not position-specific and not adjusted for pace, opponent quality, or game state.",
+                })
+
     recent_five = values[:5]
     previous_five = values[5:10]
     variance = (sum((value - (sum(values) / len(values))) ** 2 for value in values) / (len(values) - 1)) if len(values) > 1 else None
@@ -1243,6 +1300,7 @@ def get_player_prop_baseline(
         },
         "recent_trend": trend,
         "opponent_splits": opponent_splits,
+        "opponent_defense": opponent_defense,
         "player_availability": player_availability,
         "workload": workload,
         "game_context": [
@@ -1271,7 +1329,7 @@ def get_player_prop_baseline(
         ],
         "last_5": summarize(values[:5]), "last_10": summarize(values[:10]),
         "all_returned_games": summarize(values),
-        "data_note": "Descriptive results from ingested game-level observations only. Hit rates are historical sample frequencies, not predictive probabilities; opponent, minutes, role, injuries and market price are not adjusted.",
+        "data_note": "Descriptive results from ingested game-level observations only. Hit rates are historical sample frequencies, not predictive probabilities; NFL opponent defense is team-level only, not position-specific or calibrated.",
     }
 
 
