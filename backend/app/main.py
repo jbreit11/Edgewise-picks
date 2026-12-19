@@ -1627,6 +1627,7 @@ def settle_market_history(
 
     final_states = {"final", "off", "completed", "complete", "game over", "finished"}
     outcomes_created = skipped_unsettled = skipped_without_scores = 0
+    player_props_settled = 0
     processed_events = set()
     for event_key in event_keys:
         parts = event_parts.get(event_key, {})
@@ -1688,7 +1689,7 @@ def settle_market_history(
                         break
                 if market_metric is None:
                     continue
-                eligible_stats = []
+                latest_player_stats = {}
                 for stat in event_player_stats.get(event_key, []):
                     context = stat.context or {}
                     stat_scope = str(context.get("stat_scope") or "").casefold()
@@ -1699,10 +1700,15 @@ def settle_market_history(
                         continue
                     if as_utc(stat.observed_at) < as_utc(quote.event_start_at):
                         continue
+                    key = (stat.entity_id, stat_metric)
+                    current = latest_player_stats.get(key)
+                    if current is None or as_utc(stat.observed_at) > as_utc(current.observed_at):
+                        latest_player_stats[key] = stat
+                eligible_stats = []
+                for stat in latest_player_stats.values():
                     player_name = (stat.entity_name or "").strip()
-                    if not player_name or not re.search(r"(?<![a-z0-9])" + re.escape(player_name) + r"(?![a-z0-9])", selection, re.IGNORECASE):
-                        continue
-                    eligible_stats.append(stat)
+                    if player_name and re.search(r"(?<![a-z0-9])" + re.escape(player_name) + r"(?![a-z0-9])", selection, re.IGNORECASE):
+                        eligible_stats.append(stat)
                 # Ambiguous/missing player identity or stat means no settlement, never a guessed result.
                 if len(eligible_stats) != 1:
                     continue
@@ -1729,6 +1735,7 @@ def settle_market_history(
                         price_basis="latest_pre_event_snapshot",
                     ))
                     outcomes_created += 1
+                    player_props_settled += 1
                 continue
             if not has_team_scores:
                 continue
@@ -1809,7 +1816,7 @@ def settle_market_history(
     return {
         "events_checked": len(processed_events), "outcomes_created": outcomes_created,
         "skipped_unsettled": skipped_unsettled, "skipped_without_scores": sum(1 for event_key in processed_events if not (event_parts.get(event_key, {}).get("home_score") and event_parts.get(event_key, {}).get("away_score"))),
-        "player_props_settled_from_game_stats": sum(1 for row in db.execute(select(HistoricalMarketOutcome).where(HistoricalMarketOutcome.price_basis == "latest_pre_event_snapshot", HistoricalMarketOutcome.market_type == "player_prop")).scalars().all()),
+        "player_props_settled_from_game_stats": player_props_settled,
         "price_basis": "latest_pre_event_snapshot",
         "note": "These are the latest stored prices observed before event start, not verified sportsbook closing lines. Player props settle only when a unique player match and an explicitly game-scoped final stat are present; season averages and ambiguous matches are skipped. Exact-closing-line reports remain separate.",
     }
