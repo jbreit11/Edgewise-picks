@@ -202,10 +202,16 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             game_id = str(game_id or f"{season}:{week}:{row.get('away_team')}:{row.get('home_team')}")
             event_key = f"nfl:{game_id}"
             start = row.get("game_date") or row.get("gameday")
+            try:
+                event_start = datetime.fromisoformat(str(start).replace("Z", "+00:00")) if start else None
+                if event_start is not None and event_start.tzinfo is None:
+                    event_start = event_start.replace(tzinfo=timezone.utc)
+            except ValueError:
+                event_start = None
             status = "final" if row.get("home_score") not in (None, "") and row.get("away_score") not in (None, "") else "scheduled"
             output.append({
                 "sport": "nfl", "league": "NFL", "event_key": event_key,
-                "event_start_at": None, "entity_type": "event", "entity_id": game_id,
+                "event_start_at": event_start, "entity_type": "event", "entity_id": game_id,
                 "entity_name": f"{row.get('away_team', '')} at {row.get('home_team', '')}",
                 "metric": "game_status", "value_number": None, "value_text": status,
                 "unit": "", "source": "nflverse", "source_record_id": f"{event_key}:status",
@@ -221,7 +227,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                         continue
                     output.append({
                         "sport": "nfl", "league": "NFL", "event_key": event_key,
-                        "event_start_at": None, "entity_type": "team", "entity_id": str(team),
+                        "event_start_at": event_start, "entity_type": "team", "entity_id": str(team),
                         "entity_name": str(team), "metric": f"{side}_score",
                         "value_number": numeric_score, "value_text": None, "unit": "points",
                         "source": "nflverse", "source_record_id": f"{event_key}:{side}_score",
