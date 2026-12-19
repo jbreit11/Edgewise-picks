@@ -1479,6 +1479,26 @@ def test_priority_sports_route_rejects_unknown_sport():
     assert response.status_code == 422
 
 
+def test_nfl_schedule_normalizes_venue_roof_surface_and_weather_context():
+    rows = data_sources.normalize_nfl_rows("schedules", [{
+        "game_id": "2026_16_GB_CHI", "season": "2026", "week": "16",
+        "gameday": "2026-12-19", "away_team": "GB", "home_team": "CHI",
+        "away_score": "24", "home_score": "20", "season_type": "REG",
+        "game_type": "REG", "stadium": "Soldier Field", "location": "Chicago, IL",
+        "roof": "outdoors", "surface": "grass", "temp": "28", "wind": "17",
+        "div_game": "1",
+    }], observed_at="2026-12-20T04:00:00+00:00")
+    event_rows = {row["metric"]: row for row in rows if row["entity_type"] == "event"}
+    assert event_rows["game_roof"]["value_text"] == "outdoors"
+    assert event_rows["game_surface"]["value_text"] == "grass"
+    assert event_rows["game_temperature"]["value_number"] == 28
+    assert event_rows["game_wind"]["value_number"] == 17
+    assert event_rows["game_status"]["context"]["stadium"] == "Soldier Field"
+    home_score = next(row for row in rows if row["metric"] == "home_score")
+    assert home_score["context"]["opponent_team"] == "GB"
+    assert home_score["context"]["home_away"] == "home"
+
+
 def test_nfl_injury_rows_normalize_player_status_and_provenance():
     rows = data_sources.normalize_nfl_rows("injuries", [{
         "gsis_id": "player-1", "full_name": "Example Player", "team": "GB",
