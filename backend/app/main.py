@@ -1174,6 +1174,72 @@ def refresh_mlb_player_stats(
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     observations = result.get("normalized_observations", [])
+    if stats == "gameLog":
+        game_dates = sorted({
+            str(row.get("context", {}).get("game_date") or "")[:10]
+            for row in observations
+            if row.get("event_key", "").startswith("mlb:")
+            and row.get("context", {}).get("game_date")
+        })
+        mlb_games_by_date = {}
+        espn_events_by_date = {}
+        for game_day in game_dates:
+            try:
+                mlb_day = mlb_scoreboard(game_day)
+                espn_day = espn_scoreboard("mlb", game_day)
+            except ProviderError:
+                continue
+            mlb_games = {}
+            for block in (mlb_day.get("data", {}).get("dates") or []):
+                for game in (block.get("games") or []):
+                    game_pk = game.get("gamePk")
+                    teams = game.get("teams") or {}
+                    names = {
+                        str(((teams.get(side) or {}).get("team") or {}).get("name") or "").casefold()
+                        for side in ("away", "home")
+                    } - {""}
+                    if game_pk is not None and len(names) == 2:
+                        mlb_games[str(game_pk)] = names
+            espn_events = []
+            for event in (espn_day.get("data", {}).get("events") or []):
+                competition = (event.get("competitions") or [{}])[0]
+                names = {
+                    str((item.get("team") or {}).get("displayName") or "").casefold()
+                    for item in (competition.get("competitors") or [])
+                } - {""}
+                event_id = event.get("id")
+                if event_id and len(names) == 2:
+                    espn_events.append((str(event_id), names))
+            mlb_games_by_date[game_day] = mlb_games
+            espn_events_by_date[game_day] = espn_events
+        aliases = {}
+        for observation in observations:
+            native_key = observation.get("event_key") or ""
+            game_pk = native_key.removeprefix("mlb:")
+            game_day = str(observation.get("context", {}).get("game_date") or "")[:10]
+            game_teams = mlb_games_by_date.get(game_day, {}).get(game_pk)
+            if not game_teams:
+                continue
+            matches = [
+                event_id for event_id, event_teams in espn_events_by_date.get(game_day, [])
+                if event_teams == game_teams
+            ]
+            if len(matches) == 1:
+                aliases[native_key] = f"espn:baseball:MLB:{matches[0]}"
+        aliased_observations = []
+        for observation in observations:
+            alias = aliases.get(observation.get("event_key") or "")
+            if not alias:
+                continue
+            aliased = dict(observation)
+            aliased["event_key"] = alias
+            aliased["source_record_id"] = f"{observation['source_record_id']}:espn:{alias.rsplit(':', 1)[-1]}"
+            aliased["context"] = {
+                **(observation.get("context") or {}),
+                "event_key_alias_of": observation["event_key"],
+            }
+            aliased_observations.append(aliased)
+        observations.extend(aliased_observations)
     inserted, skipped = persist_observations(db, observations)
     return {
         "provider": "mlb_stats_api",
