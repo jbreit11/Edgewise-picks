@@ -279,7 +279,7 @@ class DataObservationCreate(BaseModel):
     value_text: str | None = Field(default=None, max_length=500)
     unit: str = Field(default="", max_length=40)
     source: str = Field(min_length=1, max_length=100)
-    source_record_id: str = Field(default="", max_length=180)
+    source_record_id: str = Field(min_length=1, max_length=180)
     observed_at: datetime
     context: dict = Field(default_factory=dict)
 
