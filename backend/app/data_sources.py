@@ -570,7 +570,9 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
 def _espn_odds_row(sport, event_key, event_start_at, market_type, market_name,
                    selection, line_value, odds_american, bookmaker, observed_at, league=None):
     safe_line = "none" if line_value is None else str(line_value)
-    source_id = f"{event_key}:{bookmaker}:{market_type}:{selection}:{safe_line}:{observed_at}"
+    # Stable quote identity across polling intervals; persist_market_odds
+    # appends the observation timestamp only when a price change is recorded.
+    source_id = f"{event_key}:{bookmaker}:{market_type}:{selection}:{safe_line}"
     return {
         "sport": sport, "league": league or ESPN_LEAGUES[sport][1], "event_key": event_key,
         "event_start_at": event_start_at, "market_type": market_type,
