@@ -97,3 +97,44 @@ class MoneylineParlayRead(BaseModel):
     result: str
     settled_at: datetime | None
     legs: list[MoneylineLegRead]
+
+
+class HistoricalMoneylineOutcomeCreate(BaseModel):
+    event_key: str = Field(min_length=1, max_length=160)
+    sport: str = Field(min_length=1, max_length=80)
+    league: str = Field(default="", max_length=100)
+    event_start_at: datetime
+    selection: str = Field(min_length=1, max_length=200)
+    odds_american: int
+    result: Literal["win", "loss", "push"]
+    bookmaker: str = Field(default="", max_length=100)
+    is_closing_line: bool = True
+
+    @field_validator("odds_american")
+    @classmethod
+    def valid_historical_odds(cls, value: int) -> int:
+        if value == 0 or abs(value) < 100 or abs(value) > 100000:
+            raise ValueError("American odds must be at least +100 or -100.")
+        return value
+
+
+class HistoricalMoneylineImport(BaseModel):
+    outcomes: list[HistoricalMoneylineOutcomeCreate] = Field(min_length=1, max_length=5000)
+
+
+class BacktestSummary(BaseModel):
+    category: ParlayCategory
+    legs: int = Field(ge=1, le=10)
+    sport: str | None = None
+    start_date: str
+    end_date: str
+    combinations_tested: int
+    wins: int
+    losses: int
+    pushes: int
+    win_rate_percent: float
+    stake_per_parlay: float
+    total_staked: float
+    net_profit: float
+    roi_percent: float
+    data_note: str
