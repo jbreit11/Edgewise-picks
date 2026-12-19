@@ -4,7 +4,7 @@ import secrets
 import os
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
 from .data_sources import PROVIDERS, ProviderError, event_weather, scoreboard, sportscore_data
@@ -115,6 +115,65 @@ def import_data_observations(
     db.add_all(records)
     db.commit()
     return {"imported": len(records), "skipped_duplicates": skipped}
+
+
+FRESHNESS_POLICY_SECONDS = {
+    "live_score": 120,
+    "score": 120,
+    "injury_status": 1800,
+    "injuries": 1800,
+    "lineup": 1800,
+    "starting_lineup": 1800,
+    "weather": 3600,
+    "forecast": 3600,
+    "standings": 21600,
+    "player_stats": 86400,
+    "team_stats": 86400,
+    "season_stats": 86400,
+    "schedule": 86400,
+}
+
+
+@app.get("/api/data/quality")
+def get_data_quality(db: Session = Depends(get_db)):
+    """Summarize source coverage and flag stale observations by metric family."""
+    rows = db.execute(
+        select(
+            DataObservation.sport,
+            DataObservation.source,
+            DataObservation.metric,
+            func.count(DataObservation.id),
+            func.max(DataObservation.observed_at),
+        ).group_by(
+            DataObservation.sport, DataObservation.source, DataObservation.metric
+        )
+    ).all()
+    now = datetime.now(timezone.utc)
+    summary = []
+    for sport, source, metric, count, newest in rows:
+        newest_utc = as_utc(newest)
+        age_seconds = max(0, int((now - newest_utc).total_seconds()))
+        metric_key = metric.strip().lower()
+        policy = FRESHNESS_POLICY_SECONDS.get(metric_key, 86400)
+        summary.append({
+            "sport": sport,
+            "source": source,
+            "metric": metric,
+            "observations": count,
+            "newest_observed_at": newest_utc.isoformat(),
+            "age_seconds": age_seconds,
+            "freshness_limit_seconds": policy,
+            "freshness": "fresh" if age_seconds <= policy else "stale",
+            "used_default_freshness_policy": metric_key not in FRESHNESS_POLICY_SECONDS,
+        })
+    summary.sort(key=lambda item: (item["freshness"] == "stale", item["sport"], item["source"], item["metric"]))
+    return {
+        "checked_at": now.isoformat(),
+        "groups": summary,
+        "total_observations": sum(item["observations"] for item in summary),
+        "stale_groups": sum(1 for item in summary if item["freshness"] == "stale"),
+        "note": "Freshness thresholds are conservative defaults, not guarantees of provider accuracy. Unknown metrics use a 24-hour default and are flagged.",
+    }
 
 
 @app.get("/api/data/observations", response_model=list[DataObservationRead])
