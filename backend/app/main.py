@@ -1691,7 +1691,7 @@ def get_player_prop_baseline(
         ],
         "last_5": summarize(values[:5]), "last_10": summarize(values[:10]),
         "all_returned_games": summarize(values),
-        "data_note": "Descriptive results from ingested game-level observations only. Hit rates are historical sample frequencies, not predictive probabilities; NFL opponent defense is team-level only, not position-specific or calibrated.",
+        "data_note": "Descriptive results from ingested game-level observations only. Hit rates are historical sample frequencies, not predictive probabilities. NFL opponent defense includes team-level and position-group summaries where player game-log coverage exists; neither is adjusted for all matchup factors or calibrated as a forecast.",
     }
 
 
