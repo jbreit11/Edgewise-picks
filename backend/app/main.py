@@ -452,5 +452,26 @@ def backtest_straight_bets(
         "league_breakdown": grouped_summary("league"),
         "market_breakdown": grouped_summary("market_type"),
         "bookmaker_breakdown": grouped_summary("bookmaker"),
+        "tier_stake_breakdown": [
+            {
+                "tier": tier,
+                "stake_per_bet": tier_stake,
+                "total_staked": round(decided * tier_stake, 2),
+                "net_profit": round(sum(
+                    tier_stake * (row.odds_american / 100 if row.odds_american > 0 else 100 / abs(row.odds_american))
+                    if row.result == "win" else (-tier_stake if row.result == "loss" else 0)
+                    for row in rows
+                ), 2),
+                "roi_percent": round(
+                    sum(
+                        tier_stake * (row.odds_american / 100 if row.odds_american > 0 else 100 / abs(row.odds_american))
+                        if row.result == "win" else (-tier_stake if row.result == "loss" else 0)
+                        for row in rows
+                    ) / (decided * tier_stake) * 100, 2
+                ) if decided else 0.0,
+                "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
+            }
+            for tier, tier_stake in STAKE_BY_TIER.items()
+        ],
         "data_note": "Historical closing-line straight bets only. Both sides are imported as separate selections; spreads, totals, moneylines and player props are analyzed independently. Results depend on imported data coverage and are not a prediction of future performance.",
     }
