@@ -2053,6 +2053,47 @@ def test_league_edge_scan_ranks_segments_and_enforces_sample_gate():
     assert small["sample_gate_passed"] is False
 
 
+def test_elo_ratings_exclude_games_at_or_after_pregame_cutoff():
+    from app.models import DataObservation
+    cutoff = datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc)
+    db = TestingSessionLocal()
+    for event, start, home_score, away_score in [
+        ("past-game", cutoff - timedelta(days=1), 3, 1),
+        ("target-game", cutoff, 0, 5),
+        ("future-game", cutoff + timedelta(days=1), 0, 7),
+    ]:
+        db.add_all([
+            DataObservation(sport="nhl", league="NHL", event_key=event, event_start_at=start,
+                entity_type="event", entity_id=event, metric="game_status", value_text="Final",
+                source="test", source_record_id=f"{event}:status", observed_at=start + timedelta(hours=3), context={}),
+            DataObservation(sport="nhl", league="NHL", event_key=event, event_start_at=start,
+                entity_type="team", entity_id="HOME", entity_name="Home", metric="home_score",
+                value_number=home_score, source="test", source_record_id=f"{event}:home",
+                observed_at=start + timedelta(hours=3), context={}),
+            DataObservation(sport="nhl", league="NHL", event_key=event, event_start_at=start,
+                entity_type="team", entity_id="AWAY", entity_name="Away", metric="away_score",
+                value_number=away_score, source="test", source_record_id=f"{event}:away",
+                observed_at=start + timedelta(hours=3), context={}),
+        ])
+    db.commit()
+    db.close()
+    response = client.get("/api/analysis/team-ratings", params={
+        "sport": "nhl", "league": "NHL", "as_of": cutoff.isoformat(),
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["games_included"] == 1
+    assert data["latest_game_at"] == (cutoff - timedelta(days=1)).isoformat()
+    assert data["ratings_as_of"] == cutoff.isoformat()
+
+
+def test_matchup_requires_event_start_cutoff_to_prevent_future_data_leakage():
+    response = client.get("/api/analysis/matchup", params={
+        "sport": "nhl", "home_team_id": "HOME", "away_team_id": "AWAY",
+    })
+    assert response.status_code == 422
+
+
 def test_league_specific_elo_ratings_accept_international_soccer():
     from app.models import DataObservation
     db = TestingSessionLocal()
