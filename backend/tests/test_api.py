@@ -1151,3 +1151,70 @@ def test_mlb_roster_refresh_persists_normalized_player_data(monkeypatch):
     )
     assert saved.status_code == 200
     assert saved.json()[0]["value_text"] == "Active"
+
+
+
+def test_mlb_scoreboard_normalizer_maps_event_status_and_team_scores():
+    payload = {
+        "dates": [{
+            "games": [{
+                "gamePk": 777001,
+                "gameDate": "2026-07-04T18:10:00Z",
+                "gameType": "R",
+                "status": {"abstractGameState": "Live", "detailedState": "In Progress"},
+                "teams": {
+                    "away": {"team": {"id": 111, "name": "Away Club"}, "score": 4},
+                    "home": {"team": {"id": 222, "name": "Home Club"}, "score": 3},
+                },
+            }],
+        }],
+    }
+    rows = data_sources.normalize_mlb_scoreboard(
+        payload, "2026-07-04", observed_at="2026-07-04T19:00:00+00:00"
+    )
+    values = {(r["entity_type"], r["entity_id"], r["metric"]): r for r in rows}
+    assert values[("event", "777001", "game_status")]["value_text"] == "In Progress"
+    assert values[("team", "111", "away_score")]["value_number"] == 4
+    assert values[("team", "222", "home_score")]["value_number"] == 3
+    assert values[("event", "777001", "game_status")]["event_key"] == "mlb:777001"
+
+
+def test_mlb_scoreboard_refresh_ingests_normalized_game_data(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [{
+        "sport": "baseball", "league": "MLB", "event_key": "mlb:777001",
+        "event_start_at": "2026-07-04T18:10:00Z", "entity_type": "event",
+        "entity_id": "777001", "entity_name": "", "metric": "game_status",
+        "value_number": None, "value_text": "Final", "unit": "",
+        "source": "mlb_stats_api", "source_record_id": "mlb:777001:2026-07-04:game_status",
+        "observed_at": "2026-07-04T21:00:00Z", "context": {"game_date": "2026-07-04"},
+    }]
+    monkeypatch.setattr(
+        main_module, "mlb_scoreboard",
+        lambda game_date: {
+            "checked_at": "2026-07-04T21:00:00Z",
+            "games_returned": 1, "normalized_observations": rows,
+        },
+    )
+    response = client.post(
+        "/api/data/mlb/scoreboard/refresh",
+        params={"date": "2026-07-04"},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["games_returned"] == 1
+    assert response.json()["observations_inserted"] == 1
+    again = client.post(
+        "/api/data/mlb/scoreboard/refresh",
+        params={"date": "2026-07-04"},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert again.status_code == 200
+    assert again.json()["observations_inserted"] == 0
+    assert again.json()["observations_already_present"] == 1
+
+
+def test_mlb_scoreboard_refresh_rejects_missing_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post("/api/data/mlb/scoreboard/refresh", params={"date": "2026-07-04"})
+    assert response.status_code == 503
