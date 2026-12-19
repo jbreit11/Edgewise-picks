@@ -1424,3 +1424,76 @@ def test_ncaab_stats_requires_valid_category_path(monkeypatch):
     assert captured["url"].endswith("/stats/basketball-men/d1/2026/individual/20")
     with pytest.raises(ValueError):
         data_sources.ncaa_basketball_data("stats", stat_path="../invalid")
+
+
+def test_ncaab_scoreboard_normalizer_handles_nested_games_and_scores():
+    payload = {
+        "games": [{
+            "game": {
+                "gameID": 99123, "gameState": "Final",
+                "startDate": "2026-12-19T20:00:00Z",
+                "away": {"teamId": 12, "names": {"full": "Away University"}, "score": "68"},
+                "home": {"teamId": 34, "names": {"full": "Home College"}, "score": "72"},
+            }
+        }]
+    }
+    rows = data_sources.normalize_ncaab_scoreboard(payload, "2026-12-20T01:00:00Z")
+    by_metric = {(row["entity_type"], row["entity_id"], row["metric"]): row for row in rows}
+    assert by_metric[("event", "99123", "game_status")]["value_text"] == "Final"
+    assert by_metric[("team", "12", "away_score")]["value_number"] == 68
+    assert by_metric[("team", "34", "home_score")]["value_number"] == 72
+
+
+def test_ncaab_refresh_is_protected_and_persists_scoreboard(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "ncaa_basketball_data", lambda resource, date_value, season, game_id, stat_path=None: {
+        "provider": "ncaa_api", "source_url": "https://example.test/scoreboard",
+        "checked_at": "2026-12-20T01:00:00+00:00",
+        "data": {"games": [{
+            "gameID": 99123, "gameState": "Final",
+            "startDate": "2026-12-19T20:00:00Z",
+            "away": {"teamId": 12, "names": {"full": "Away University"}, "score": "68"},
+            "home": {"teamId": 34, "names": {"full": "Home College"}, "score": "72"},
+        }]},
+    })
+    response = client.post(
+        "/api/data/pro/ncaab/scoreboard/refresh",
+        params={"date": "2026-12-19"},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 3
+
+
+def test_elo_rating_engine_updates_from_final_scores_only():
+    from types import SimpleNamespace
+    def observation(event, metric, entity_id, name, value, observed):
+        return SimpleNamespace(
+            event_key=event, metric=metric, entity_id=entity_id,
+            entity_name=name, value_text=value if metric == "game_status" else None,
+            value_number=value if metric != "game_status" else None,
+            observed_at=datetime.fromisoformat(observed),
+            event_start_at=datetime.fromisoformat(observed),
+        )
+    rows = []
+    for event, home, away, hs, aws, day in [
+        ("g1", "A", "B", 100, 80, "2026-01-01T00:00:00+00:00"),
+        ("g2", "A", "C", 90, 85, "2026-01-02T00:00:00+00:00"),
+        ("g3", "B", "C", 70, 75, "2026-01-03T00:00:00+00:00"),
+    ]:
+        rows.extend([
+            observation(event, "game_status", event, event, "Final", day),
+            observation(event, "home_score", home, home, hs, day),
+            observation(event, "away_score", away, away, aws, day),
+        ])
+    rows.extend([
+        observation("future", "game_status", "future", "future", "Scheduled", "2026-01-04T00:00:00+00:00"),
+        observation("future", "home_score", "A", "A", 0, "2026-01-04T00:00:00+00:00"),
+        observation("future", "away_score", "B", "B", 0, "2026-01-04T00:00:00+00:00"),
+    ])
+    result = main_module.calculate_elo_ratings(rows)
+    assert result["games_included"] == 3
+    assert result["teams_rated"] == 3
+    ratings = {team["team_id"]: team["elo"] for team in result["teams"]}
+    assert ratings["A"] > ratings["B"]
+    assert ratings["A"] > ratings["C"]
