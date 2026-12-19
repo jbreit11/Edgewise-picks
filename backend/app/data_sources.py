@@ -245,6 +245,36 @@ def espn_scoreboard(sport: str, date_value: str | None = None) -> dict:
     }
 
 
+
+def espn_league_event_odds(sport_category: str, league_code: str, event_id: str) -> dict:
+    """Fetch ESPN odds for an event in a non-default or international league."""
+    if sport_category not in ESPN_SPORT_CATEGORIES:
+        raise ValueError("Unsupported ESPN sport category.")
+    if not event_id.isdigit():
+        raise ValueError("ESPN event id must contain digits only.")
+    known = league_code in ESPN_SOCCER_LEAGUES if sport_category == "soccer" else league_code in ESPN_OTHER_LEAGUES.get(sport_category, {})
+    if not known:
+        raise ValueError("League code is not in the current Edgewise coverage catalog.")
+    url = (f"https://sports.core.api.espn.com/v2/sports/{sport_category}/leagues/{league_code}"
+           f"/events/{event_id}/competitions/{event_id}/odds")
+    payload = _get_json(url)
+    resolved = []
+    for item in payload.get("items", []) if isinstance(payload, dict) else []:
+        if not isinstance(item, dict):
+            continue
+        provider = item.get("provider") or {}
+        if item.get("$ref") and not provider.get("name"):
+            try:
+                item = _get_json(item["$ref"].replace("http://", "https://", 1))
+            except ProviderError:
+                continue
+        resolved.append(item)
+    return {"provider": "espn_public_data", "sport": sport_category, "league": league_code,
+            "event_id": event_id, "checked_at": datetime.now(timezone.utc).isoformat(),
+            "source_url": url, "attribution_required": True, "data": {"items": resolved},
+            "note": "Public undocumented ESPN odds benchmark. Some leagues/events have no odds; no quote is inferred."}
+
+
 def espn_event_odds(sport: str, event_id: str) -> dict:
     """Fetch current odds items for one ESPN event; dereference provider records when needed."""
     if sport not in ESPN_LEAGUES:
@@ -294,11 +324,13 @@ def _american_price(value) -> int | None:
 def normalize_espn_odds(payload: dict, sport: str, event_id: str,
                         home_team: str = "Home", away_team: str = "Away",
                         event_start_at: str | None = None,
-                        observed_at: str | None = None) -> list[dict]:
+                        observed_at: str | None = None,
+                        league_code: str | None = None) -> list[dict]:
     """Convert supported ESPN moneyline, spread and total quotes into standard rows."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     items = payload.get("items", []) if isinstance(payload, dict) else []
-    event_key = f"espn:{sport}:{event_id}"
+    league_name = league_code or ESPN_LEAGUES[sport][1]
+    event_key = f"espn:{sport}:{league_name}:{event_id}"
     rows = []
     for item in items:
         if not isinstance(item, dict):
@@ -312,12 +344,12 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
         if home_price is not None:
             rows.append(_espn_odds_row(
                 sport, event_key, event_start_at, "moneyline", "Moneyline",
-                home_team, None, home_price, bookmaker, timestamp,
+                home_team, None, home_price, bookmaker, timestamp, league_name,
             ))
         if away_price is not None:
             rows.append(_espn_odds_row(
                 sport, event_key, event_start_at, "moneyline", "Moneyline",
-                away_team, None, away_price, bookmaker, timestamp,
+                away_team, None, away_price, bookmaker, timestamp, league_name,
             ))
         spread_details = str(item.get("details") or "")
         spread_match = re.search(r"^(.+?)\s+([+-]?\d+(?:\.\d+)?)$", spread_details.strip())
@@ -340,7 +372,7 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
                     if price is not None:
                         rows.append(_espn_odds_row(
                             sport, event_key, event_start_at, "spread", "Point Spread",
-                            selection, line, price, bookmaker, timestamp,
+                            selection, line, price, bookmaker, timestamp, league_name,
                         ))
         total = item.get("overUnder")
         if total is not None:
@@ -356,17 +388,17 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
                     if price is not None:
                         rows.append(_espn_odds_row(
                             sport, event_key, event_start_at, "total", "Game Total",
-                            selection, total_line, price, bookmaker, timestamp,
+                            selection, total_line, price, bookmaker, timestamp, league_name,
                         ))
     return rows
 
 
 def _espn_odds_row(sport, event_key, event_start_at, market_type, market_name,
-                   selection, line_value, odds_american, bookmaker, observed_at):
+                   selection, line_value, odds_american, bookmaker, observed_at, league=None):
     safe_line = "none" if line_value is None else str(line_value)
     source_id = f"{event_key}:{bookmaker}:{market_type}:{selection}:{safe_line}:{observed_at}"
     return {
-        "sport": sport, "league": ESPN_LEAGUES[sport][1], "event_key": event_key,
+        "sport": sport, "league": league or ESPN_LEAGUES[sport][1], "event_key": event_key,
         "event_start_at": event_start_at, "market_type": market_type,
         "market_name": market_name, "selection": selection,
         "line_value": line_value, "odds_american": odds_american,
