@@ -91,3 +91,10 @@ This is a storage and ingestion foundation, not an automated feed yet. Provider 
 ### Data freshness monitoring
 
 `GET /api/data/quality` groups stored observations by sport, source and metric, reports record counts and newest observation times, and labels groups fresh or stale. Initial default freshness limits are 2 minutes for live scores, 30 minutes for injuries/lineups, 1 hour for weather, 6 hours for standings, and 24 hours for player/team/season stats and schedules. Unknown metric names use a 24-hour default and are explicitly flagged. These are configurable engineering guardrails, not claims that a provider updates at those intervals or that its data is accurate. The prediction engine should reject stale critical inputs rather than quietly treating them as current.
+
+
+### MLB player and roster endpoints
+
+- `GET /api/data/mlb/player/{person_id}/stats?season=2026&group=hitting&stats=season` retrieves official MLB hitting, pitching or fielding stats. Supported splits are season, game log and year-by-year.
+- `GET /api/data/mlb/team/{team_id}/roster?season=2026&roster_type=active` retrieves the team's active, 40-man or non-roster list.
+- These endpoints return source URLs, retrieval timestamps and raw official API data. They are MLB-only and are not yet automatically normalized into the observation store; the next integration step is mapping stable player/team IDs and selected metrics into observations.
