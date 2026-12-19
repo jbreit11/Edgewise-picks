@@ -14,7 +14,7 @@ type PlayerMetric = { metric: string; value_number: number | null; value_text: s
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
-type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
+type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -334,11 +334,13 @@ export default function SportsDataCenter() {
               <article><small>VARIATION VS AVERAGE</small><strong>{baseline.consistency.coefficient_of_variation_pct == null ? '—' : baseline.consistency.coefficient_of_variation_pct + '%'}</strong><small>Lower means steadier in this sample</small></article>
               <article><small>CURRENT OVER STREAK</small><strong>{baseline.consistency.current_over_streak == null ? '—' : baseline.consistency.current_over_streak}</strong><small>Consecutive games above line</small></article>
               <article><small>LAST 5 VS PREVIOUS 5</small><strong>{baseline.recent_trend ? (baseline.recent_trend.difference > 0 ? '+' : '') + baseline.recent_trend.difference : 'Need 10 games'}</strong><small>{baseline.recent_trend ? 'Recent average is ' + baseline.recent_trend.direction : 'More game history required'}</small></article>
+              <article><small>WORKLOAD · LAST 5 AVG</small><strong>{baseline.workload?.last_5_average ?? '—'}</strong><small>{baseline.workload ? baseline.workload.metric.replaceAll('_', ' ') + ' · ' + baseline.workload.games_with_data + ' games' : 'No workload data available'}</small></article>
+              <article><small>WORKLOAD CHANGE</small><strong>{baseline.workload?.difference == null ? '—' : (baseline.workload.difference > 0 ? '+' : '') + baseline.workload.difference}</strong><small>{baseline.workload?.direction ? 'Recent workload is ' + baseline.workload.direction : 'Need prior 5-game sample'}</small></article>
             </div>
             <p className="muted smallnote">Based on {baseline.games_available} available game-level observations. This is a historical sample, not a forecast.</p>
             </>;
           })()}
-          <p className="muted smallnote">Descriptive history only—not a forecast or an edge. No opponent, minutes, role, injury or odds adjustment.</p>
+          <p className="muted smallnote">Descriptive history only—not a forecast or an edge. Workload is shown separately when available; it does not adjust the prop result. Opponent strength, role, injuries and market price are not yet modeled.</p>
         </div>}
         {player.game_count > 0 && <div className="player-game-logs">
           <h4>Game-by-game stats · {player.game_count} games</h4>
