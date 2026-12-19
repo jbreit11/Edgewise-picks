@@ -118,6 +118,7 @@ export default function SportsDataCenter() {
   const [quality, setQuality] = useState<QualityRow[] | null>(null);
   const [qualityLoading, setQualityLoading] = useState(false);
   const [qualityError, setQualityError] = useState('');
+  const [qualityCheckedAt, setQualityCheckedAt] = useState('');
 
   async function loadDataQuality() {
     if (!API_BASE) { setQualityError('The backend must be hosted before data-health checks can run.'); return; }
@@ -126,7 +127,8 @@ export default function SportsDataCenter() {
       const response = await fetch(API_BASE + '/api/data/quality');
       if (!response.ok) throw new Error('Data-health request failed (' + response.status + ').');
       const payload = await response.json();
-      setQuality(Array.isArray(payload.summary) ? payload.summary : []);
+      setQuality(Array.isArray(payload.summary) ? payload.summary : Array.isArray(payload.groups) ? payload.groups : []);
+      setQualityCheckedAt(payload.checked_at || new Date().toISOString());
     } catch (err) { setQualityError(err instanceof Error ? err.message : 'Could not load data health.'); }
     finally { setQualityLoading(false); }
   }
@@ -202,6 +204,12 @@ export default function SportsDataCenter() {
     <div className="panel data-health">
       <div className="panelhead"><div><h3>Data health monitor</h3><p className="muted smallnote">Checks the freshness of data already stored by Edgewise. A fresh timestamp does not guarantee accuracy or completeness.</p></div><button type="button" disabled={qualityLoading} onClick={loadDataQuality}>{qualityLoading ? 'Checking…' : 'Check data health'}</button></div>
       {qualityError && <p className="error">{qualityError}</p>}
+      {quality && <div className="stats">
+        <article><small>DATA GROUPS</small><strong>{quality.length}</strong></article>
+        <article><small>FRESH GROUPS</small><strong>{quality.filter(item => item.freshness === 'fresh').length}</strong></article>
+        <article><small>STALE GROUPS</small><strong>{quality.filter(item => item.freshness === 'stale').length}</strong></article>
+      </div>}
+      {qualityCheckedAt && <p className="muted smallnote">Checked {new Date(qualityCheckedAt).toLocaleString()} · These are stored observations, not a guarantee that every provider is connected.</p>}
       {quality && (quality.length ? <div className="tablewrap"><table><thead><tr><th>Sport / metric</th><th>Source</th><th>Records</th><th>Newest update</th><th>Status</th></tr></thead><tbody>
         {quality.map((item, index) => <tr key={item.sport + item.source + item.metric + index}><td><b>{item.sport}</b><br/><small>{item.metric}{item.used_default_freshness_policy ? ' · default freshness rule' : ''}</small></td><td>{item.source}</td><td>{item.observations.toLocaleString()}</td><td>{item.newest_observed_at ? new Date(item.newest_observed_at).toLocaleString() : '—'}</td><td className={item.freshness === 'fresh' ? 'positive' : 'negative'}>{item.freshness === 'fresh' ? 'Fresh' : 'Stale'}</td></tr>)}
       </tbody></table></div> : <p className="muted">No normalized observations have been stored yet. This is a real empty result, not an assumed healthy feed.</p>)}
