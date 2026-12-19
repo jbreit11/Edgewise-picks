@@ -4456,3 +4456,47 @@ def test_nfl_prop_baseline_adds_recency_weighted_research_estimate_after_sample_
     assert estimate["weighted_standard_deviation"] == pytest.approx(9.266, abs=0.001)
     assert estimate["recency_decay"] == 0.85
     assert "not calibrated future probabilities" in estimate["note"]
+
+
+def test_nfl_prop_baseline_can_research_a_requested_upcoming_opponent():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="upcoming-target", entity_name="Target Receiver",
+            metric="receiving_yards", value_number=75, unit="yards",
+            source="nflverse", source_record_id="target-prior-game",
+            event_key="nfl:target-prior-game", event_start_at=base,
+            observed_at=base + timedelta(hours=4),
+            context={"stat_scope": "game", "opponent_team_id": "OLD",
+                     "opponent_team": "Old Opponent", "position": "WR"},
+        ))
+        for index, yards in enumerate((110, 90, 130)):
+            kickoff = base - timedelta(days=7 * (index + 1))
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id=f"bbb-wr-{index}", entity_name=f"BBB Receiver {index}",
+                metric="receiving_yards", value_number=yards, unit="yards",
+                source="nflverse", source_record_id=f"bbb-wr-{index}-game",
+                event_key=f"nfl:bbb-defense-game-{index}", event_start_at=kickoff,
+                observed_at=kickoff + timedelta(hours=4),
+                context={"stat_scope": "game", "opponent_team_id": "BBB",
+                         "opponent_team": "Bears", "position": "WR"},
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/upcoming-target/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards",
+                "opponent_team_id": "BBB"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["requested_opponent_team_id"] == "BBB"
+    assert data["requested_opponent_matchup_found"] is True
+    bears = next(item for item in data["opponent_position_defense"] if item["team_id"] == "BBB")
+    wr = next(item for item in bears["positions"] if item["position"] == "WR")
+    assert wr["production_allowed"]["receiving_yards"]["games"] == 3
+    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 110.0
