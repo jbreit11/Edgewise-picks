@@ -85,6 +85,7 @@ class HistoricalMarketOutcome(Base):
     result: Mapped[str] = mapped_column(String(10), nullable=False)
     bookmaker: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     is_closing_line: Mapped[bool] = mapped_column(default=True, nullable=False)
+    price_basis: Mapped[str] = mapped_column(String(40), default="verified_closing_line", nullable=False)
 
 
 class PickOddsSnapshot(Base):
