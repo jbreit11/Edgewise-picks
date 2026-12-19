@@ -504,7 +504,7 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
         spread_details = str(item.get("details") or "")
         spread_match = re.search(r"^(.+?)\s+([+-]?\d+(?:\.\d+)?)$", spread_details.strip())
         spread_value = item.get("spread")
-        if spread_value is not None:
+        if spread_match or spread_value is not None:
             favored_label = spread_match.group(1).strip().lower() if spread_match else ""
             try:
                 parsed_spread = float(spread_match.group(2)) if spread_match else abs(float(spread_value))
