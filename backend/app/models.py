@@ -101,6 +101,31 @@ class PickOddsSnapshot(Base):
 
 
 
+class MarketOddsSnapshot(Base):
+    """Latest source-attributed bookmaker price for a specific event market."""
+    __tablename__ = "market_odds_snapshots"
+    __table_args__ = (
+        Index("ix_market_odds_event", "event_key", "market_type", "market_name", "observed_at"),
+        Index("ix_market_odds_lookup", "sport", "bookmaker", "observed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_key: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    sport: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    league: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    event_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    market_type: Mapped[str] = mapped_column(String(30), index=True, nullable=False)
+    market_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    selection: Mapped[str] = mapped_column(String(200), nullable=False)
+    line_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    odds_american: Mapped[int] = mapped_column(Integer, nullable=False)
+    bookmaker: Mapped[str] = mapped_column(String(100), nullable=False)
+    source: Mapped[str] = mapped_column(String(100), default="espn", nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(180), nullable=False)
+    snapshot_type: Mapped[str] = mapped_column(String(20), default="update", nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+
+
 class DataObservation(Base):
     """Normalized, source-attributed observation used by future prediction features."""
     __tablename__ = "data_observations"
