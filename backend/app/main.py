@@ -1398,6 +1398,71 @@ def import_historical_moneyline(
     return {"imported": len(records), "skipped_duplicates": skipped}
 
 
+
+@app.get("/api/backtest/league-edge-scan")
+def scan_historical_league_edges(
+    sport: str | None = None,
+    market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    min_bets: int = Query(default=100, ge=10, le=10000),
+    stake: float = Query(default=10.0, gt=0, le=10000),
+    db: Session = Depends(get_db),
+):
+    """Screen closing-line historical outcomes by league, market and bookmaker."""
+    query = select(HistoricalMarketOutcome).where(HistoricalMarketOutcome.is_closing_line.is_(True))
+    if sport:
+        query = query.where(HistoricalMarketOutcome.sport == sport.strip().lower())
+    if market_type:
+        query = query.where(HistoricalMarketOutcome.market_type == market_type)
+    if start_date:
+        query = query.where(HistoricalMarketOutcome.event_start_at >= datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc))
+    if end_date:
+        query = query.where(HistoricalMarketOutcome.event_start_at < datetime.combine(end_date + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc))
+    rows = db.execute(query.order_by(HistoricalMarketOutcome.event_start_at.asc())).scalars().all()
+    grouped = {}
+    for row in rows:
+        key = (row.sport, row.league or "Unspecified", row.market_type, row.market_name, row.bookmaker or "Unspecified")
+        grouped.setdefault(key, []).append(row)
+    reports = []
+    for key, items in grouped.items():
+        wins = sum(1 for row in items if row.result == "win")
+        losses = sum(1 for row in items if row.result == "loss")
+        pushes = sum(1 for row in items if row.result == "push")
+        settled = wins + losses
+        net = 0.0
+        risked = 0.0
+        for row in items:
+            if row.result == "push":
+                continue
+            risked += stake
+            if row.result == "win":
+                net += stake * (decimal_odds(row.odds_american) - 1)
+            elif row.result == "loss":
+                net -= stake
+        low, high = wilson_interval_percent(wins, losses)
+        reports.append({
+            "sport": key[0], "league": key[1], "market_type": key[2],
+            "market_name": key[3], "bookmaker": key[4],
+            "bets_tested": len(items), "wins": wins, "losses": losses, "pushes": pushes,
+            "win_rate_percent": round(wins / settled * 100, 2) if settled else 0.0,
+            "win_rate_95_ci_low_percent": low, "win_rate_95_ci_high_percent": high,
+            "net_profit": round(net, 2), "roi_percent": round(net / risked * 100, 2) if risked else 0.0,
+            "average_odds_american": round(sum(row.odds_american for row in items) / len(items), 1),
+            "first_event": min(as_utc(row.event_start_at) for row in items).isoformat(),
+            "last_event": max(as_utc(row.event_start_at) for row in items).isoformat(),
+            "sample_gate_passed": settled >= min_bets,
+            "screening_status": "minimum_sample_met" if settled >= min_bets else "too_few_bets",
+        })
+    reports.sort(key=lambda item: (item["sample_gate_passed"], item["roi_percent"], item["bets_tested"]), reverse=True)
+    return {
+        "closing_line_rows_scanned": len(rows), "segments_found": len(reports),
+        "minimum_settled_bets": min_bets, "flat_stake": stake,
+        "segments": reports,
+        "warning": "This is a historical screening report, not proof of a predictive edge. It does not correct for multiple comparisons, survivorship, stale prices, market limits, or data-source bias. Validate promising segments on a later untouched time period before using them.",
+    }
+
+
 @app.get("/api/backtest/moneyline-parlays", response_model=BacktestSummary)
 def backtest_moneyline_parlays(
     category: str = Query(pattern="^(favorites|underdogs)$"),
