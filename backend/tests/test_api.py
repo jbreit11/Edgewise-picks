@@ -2489,3 +2489,12 @@ def test_nhl_roster_refresh_persists_searchable_roster_members(monkeypatch):
     player = search.json()["players"][0]
     assert player["player_name"] == "Connor McDavid"
     assert {metric["metric"] for metric in player["metrics"]} == {"roster_status", "position", "team"}
+
+
+def test_espn_soccer_catalog_includes_more_international_and_lower_divisions():
+    expected = {
+        "ned.3", "sco.3", "sco.4", "bel.1", "tur.1", "gre.1",
+        "jpn.1", "ksa.1", "aus.1", "eng.w.1", "caf.champions",
+    }
+    assert expected.issubset(set(data_sources.ESPN_SOCCER_LEAGUES))
+    assert data_sources.ESPN_SOCCER_LEAGUES["sco.4"] == "Scotland League Two"
