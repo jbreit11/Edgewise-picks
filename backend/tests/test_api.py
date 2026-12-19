@@ -3070,7 +3070,11 @@ def test_nhl_boxscore_normalizer_emits_game_scoped_skater_and_goalie_stats():
         },
     }
     rows = data_sources.normalize_nhl_boxscore(
-        payload, 2026020999, observed_at="2026-12-20T02:00:00+00:00"
+        payload, 2026020999, observed_at="2026-12-20T02:00:00+00:00",
+        game_context={
+            "awayTeam": {"abbrev": "EDM", "name": {"default": "Edmonton"}},
+            "homeTeam": {"abbrev": "CHI", "name": {"default": "Chicago"}},
+        },
     )
     stats = {(row["entity_id"], row["metric"]): row for row in rows}
     assert stats[("8478402", "points")]["value_number"] == 3
@@ -3078,6 +3082,8 @@ def test_nhl_boxscore_normalizer_emits_game_scoped_skater_and_goalie_stats():
     assert stats[("8479971", "saves")]["value_number"] == 27
     assert stats[("8478402", "points")]["event_key"] == "nhl:2026020999"
     assert stats[("8478402", "points")]["context"]["stat_scope"] == "game"
+    assert stats[("8478402", "points")]["context"]["opponent_team"] == "CHI"
+    assert stats[("8478402", "points")]["context"]["home_away"] == "away"
 
 
 def test_nhl_boxscore_refresh_persists_game_player_stats(monkeypatch):
