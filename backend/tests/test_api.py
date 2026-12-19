@@ -684,10 +684,11 @@ def test_pick_odds_snapshot_cannot_be_recorded_after_event_start():
 def test_pick_odds_snapshot_history_is_returned_in_time_order():
     created = client.post("/api/picks", json=sample_pick(event_start_at=future_time(hours=4)))
     pick_id = created.json()["id"]
-    for hours, odds, kind in [(1, -105, "opening"), (2, -115, "update"), (3, -120, "closing")]:
+    now = datetime.now(timezone.utc)
+    for hours, odds, kind in [(3, -105, "opening"), (2, -115, "update"), (1, -120, "closing")]:
         response = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
             "bookmaker": "Book A", "source": "manual", "odds_american": odds,
-            "snapshot_type": kind, "observed_at": future_time(hours=hours),
+            "snapshot_type": kind, "observed_at": (now - timedelta(hours=hours)).isoformat(),
         })
         assert response.status_code == 201
     history = client.get(f"/api/picks/{pick_id}/odds-snapshots")
