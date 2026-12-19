@@ -1383,6 +1383,28 @@ def get_player_prop_baseline(
             workload_by_metric.setdefault(workload_row.metric, {}).setdefault(
                 workload_row.event_key, float(workload_row.value_number)
             )
+        workload_signals = {}
+        for metric_name in workload_candidates:
+            metric_values = [
+                workload_by_metric[metric_name][row.event_key]
+                for row in games if row.event_key in workload_by_metric.get(metric_name, {})
+            ]
+            if not metric_values:
+                continue
+            recent_values = metric_values[:5]
+            previous_values = metric_values[5:10]
+            recent_average = sum(recent_values) / len(recent_values)
+            previous_average = sum(previous_values) / len(previous_values) if previous_values else None
+            workload_signals[metric_name] = {
+                "games_with_data": len(metric_values),
+                "last_5_average": round(recent_average, 3),
+                "previous_5_average": round(previous_average, 3) if previous_average is not None else None,
+                "difference": round(recent_average - previous_average, 3) if previous_average is not None else None,
+                "direction": "up" if previous_average is not None and recent_average > previous_average
+                    else "down" if previous_average is not None and recent_average < previous_average
+                    else "flat" if previous_average is not None else None,
+                "note": "Historical per-game workload signal; metrics are not interchangeable and are not a projection.",
+            }
         available_workload = [
             metric_name for metric_name in workload_candidates
             if workload_by_metric.get(metric_name)
@@ -1753,6 +1775,7 @@ def get_player_prop_baseline(
         ),
         "player_availability": player_availability,
         "workload": workload,
+        "workload_signals": workload_signals if workload_candidates and event_keys else {},
         "game_context": [
             {
                 "event_key": row.event_key,
