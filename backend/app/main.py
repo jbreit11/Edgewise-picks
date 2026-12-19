@@ -1486,7 +1486,9 @@ def get_player_prop_baseline(
             defense_values = {}
             defense_names = {}
             defense_games = {}
-            opponent_game_keys = set()
+            # Use the target player's actual game keys; team-stat rows may be missing
+            # for a game and must not gate position-group defensive coverage.
+            opponent_game_keys = {str(row.event_key) for row in games if row.event_key}
             for team_row in team_rows:
                 context = team_row.context or {}
                 defense_id = str(context.get("opponent_team_id") or "")
@@ -1499,7 +1501,6 @@ def get_player_prop_baseline(
                 )
                 defense_names[defense_id] = context.get("opponent_team") or defense_id
                 defense_games.setdefault(defense_id, set()).add(game_key)
-                opponent_game_keys.add(game_key)
             for defense_id in sorted(opponent_ids):
                 metric_summaries = {}
                 for metric_key, by_game in defense_values.get(defense_id, {}).items():
