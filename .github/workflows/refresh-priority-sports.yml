@@ -5,6 +5,7 @@ on:
     - cron: "*/10 * * * *"
     - cron: "*/20 * * * *"
     - cron: "15 8 * * *"
+    - cron: "45 8,16 * * *"
   workflow_dispatch:
 
 permissions:
@@ -105,6 +106,32 @@ jobs:
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/pro/nhl/$RESOURCE/refresh"
           done
+
+      - name: Refresh international soccer, basketball and hockey odds
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '45 8,16 * * *'
+        env:
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('UTC')).date().isoformat())")
+          for LEAGUE in eng.2 eng.3 eng.4 esp.2 ger.2 ita.2 fra.2 ned.2 sco.2 por.1 bra.1 arg.1 mex.1 uefa.champions uefa.europa; do
+            curl --fail --silent --show-error --retry 1 --max-time 120 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/espn/soccer/$LEAGUE/odds/refresh?date=$GAME_DATE&max_events=15" || echo "No refresh for soccer league $LEAGUE"
+          done
+          for LEAGUE in euroleague acb nbl; do
+            curl --fail --silent --show-error --retry 1 --max-time 120 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/espn/basketball/$LEAGUE/odds/refresh?date=$GAME_DATE&max_events=10" || echo "No refresh for basketball league $LEAGUE"
+          done
+          for LEAGUE in ahl pwhl mens-college-hockey; do
+            curl --fail --silent --show-error --retry 1 --max-time 120 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/espn/hockey/$LEAGUE/odds/refresh?date=$GAME_DATE&max_events=10" || echo "No refresh for hockey league $LEAGUE"
 
       - name: Refresh NFL season data
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 8 * * *'
