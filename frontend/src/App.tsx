@@ -4,6 +4,7 @@ import BacktestDashboard from './BacktestDashboard';
 import BackupTools from './BackupTools';
 import SportsDataCenter from './SportsDataCenter';
 import EdgeLab from './EdgeLab';
+import FantasyDFS from './FantasyDFS';
 type Tier='Lean'|'Strong'|'Elite';
 type Pick={id:string,event:string,sport:string,market:string,selection:string,odds:string,lineValue:string,tier:Tier,stake:number,status:'Pending'|'Win'|'Loss'|'Push',createdAt:string,startsAt:string};
 const stakes:Record<Tier,number>={Lean:10,Strong:20,Elite:30};
@@ -30,7 +31,7 @@ function saveLocal(key:string,value:string){try{localStorage.setItem(key,value);
 export default function App(){
  const [bankroll,setBankroll]=useState(readSavedBankroll);
  const [picks,setPicks]=useState<Pick[]>(readSavedPicks);
- const [tab,setTab]=useState<'Overview'|'Picks'|'Performance'|'Parlays'|'Backtest'|'Sports Data'|'Edge Lab'>('Overview');
+ const [tab,setTab]=useState<'Overview'|'Picks'|'Performance'|'Parlays'|'Backtest'|'Sports Data'|'DFS'|'Edge Lab'>('Overview');
  const [form,setForm]=useState({event:'',sport:'Basketball',market:'Spread',selection:'',odds:'-110',lineValue:'',tier:'Lean' as Tier,startsAt:''});
  const [error,setError]=useState('');
  const [clock,setClock]=useState(Date.now());
@@ -50,11 +51,12 @@ export default function App(){
  function exportPicks(){const fields=['event','sport','market','selection','odds','lineValue','tier','stake','status','createdAt','startsAt'];const csv=[fields,...picks.filter(p=>p.id!=='demo').map(p=>fields.map(k=>String(p[k as keyof Pick]??'')))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='edgewise-picks.csv';a.click();URL.revokeObjectURL(url);}
  const probability=impliedProbability(form.odds),winProfit=profitOnWin(stakes[form.tier],form.odds);
  return <main className="shell"><header><div><div className="eyebrow">SPORTS ANALYTICS & TRACKING</div><h1>EDGEWISE <span>PICKS</span></h1><p className="muted">Make the pick. Record the line. Measure the results.</p></div><div className="bankroll"><label>Bankroll ($)</label><input aria-label="Bankroll" type="number" min="0" value={bankroll} onChange={e=>setBankroll(Math.max(0,Number(e.target.value)))}/></div></header>
- <nav>{(['Overview','Picks','Sports Data','Edge Lab','Parlays','Performance','Backtest'] as const).map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav>
+ <nav>{(['Overview','Picks','Sports Data','DFS','Edge Lab','Parlays','Performance','Backtest'] as const).map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav>
  <section className="tiers"><div><small>LEAN</small><b>$10</b></div><div><small>STRONG</small><b>$20</b></div><div><small>ELITE</small><b>$30</b></div><p>Fixed starting stakes per pick</p></section>
  {tab==='Overview'&&<><section className="stats"><article><small>RECORDED PICKS</small><strong>{realPicks.length}</strong></article><article><small>WIN RATE</small><strong>{decidedPicks?winRate.toFixed(1)+'%':'—'}</strong></article><article><small>NET RESULT</small><strong className={net>=0?'positive':'negative'}>{realSettled.length?(net>=0?'+':'')+'$'+net.toFixed(2):'—'}</strong></article></section><section className="panel"><h2>Add a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><h2>Latest picks</h2><PickList rows={rows.slice(0,5)} settle={settle} now={clock}/></section><BackupTools/></>}
  {tab==='Picks'&&<><section className="panel"><h2>Record a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><div className="panelhead"><h2>Pick ledger</h2><button type="button" onClick={exportPicks}>Export CSV</button></div><PickList rows={rows} settle={settle} now={clock}/></section></>}
  {tab==='Sports Data'&&<SportsDataCenter/>}
+ {tab==='DFS'&&<FantasyDFS/>}
  {tab==='Edge Lab'&&<EdgeLab/>}
  {tab==='Parlays'&&<MoneylineParlays/>}
  {tab==='Backtest'&&<BacktestDashboard/>}
