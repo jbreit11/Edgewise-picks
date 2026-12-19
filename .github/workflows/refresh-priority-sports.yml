@@ -29,6 +29,20 @@ jobs:
             --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
             "$EDGEWISE_API_URL/api/data/pro/nhl/score/refresh?date=$GAME_DATE"
 
+      - name: Refresh NFL schedules during game-day data window
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *'
+        env:
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          curl --fail --silent --show-error --retry 2 --max-time 60 \
+            --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+            "$EDGEWISE_API_URL/api/data/pro/nfl/schedules/refresh"
+
       - name: Refresh NCAA men's basketball scoreboard
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/20 * * * *'
         env:
@@ -71,15 +85,9 @@ jobs:
             exit 0
           fi
           SEASON=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; d=datetime.now(ZoneInfo('America/New_York')); print(d.year-1 if d.month <= 2 else d.year)")
-          for RESOURCE in injuries depth_charts player_stats rosters schedules; do
+          for RESOURCE in injuries depth_charts player_stats team_stats rosters; do
             echo "Refreshing NFL $RESOURCE for season $SEASON"
-            if [ "$RESOURCE" = "schedules" ]; then
-              curl --fail --silent --show-error --retry 2 --max-time 60 \
-                --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
-                "$EDGEWISE_API_URL/api/data/pro/nfl/schedules/refresh"
-            else
-              curl --fail --silent --show-error --retry 2 --max-time 60 \
-                --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
-                "$EDGEWISE_API_URL/api/data/pro/nfl/$RESOURCE/refresh?season=$SEASON"
-            fi
+            curl --fail --silent --show-error --retry 2 --max-time 60 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/pro/nfl/$RESOURCE/refresh?season=$SEASON"
           done
