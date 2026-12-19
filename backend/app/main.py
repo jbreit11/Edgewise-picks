@@ -1418,16 +1418,17 @@ def refresh_priority_sports_data(
                 result = espn_league_scoreboard("basketball", "mens-college-basketball", date_value)
                 observations = []
                 summary_urls = []
-                for event in (result.get("data", {}).get("events") or []):
+                for event in (result.get("data", {}).get("events") or [])[:30]:
                     if not isinstance(event, dict) or not event.get("id"):
                         continue
                     competition = (event.get("competitions") or [{}])[0]
                     status = competition.get("status") or event.get("status") or {}
                     status_type = status.get("type") or {}
-                    state = str(status_type.get("name") or status_type.get("state") or status.get("displayClock") or "").casefold()
-                    completed = status_type.get("completed") is True or "final" in state
+                    state_name = str(status_type.get("name") or "").casefold()
+                    state_code = str(status_type.get("state") or "").casefold()
+                    completed = status_type.get("completed") is True or "final" in state_name
                     in_progress = status_type.get("completed") is False and (
-                        status_type.get("state") == "in" or "half" in state or "ot" in state
+                        state_code == "in" or "in_progress" in state_name or "half" in state_name or "ot" in state_name
                     )
                     if not (completed or in_progress):
                         continue
