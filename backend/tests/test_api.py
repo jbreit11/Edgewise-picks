@@ -1682,3 +1682,32 @@ def test_nflverse_team_stats_uses_official_weekly_release(monkeypatch):
     result = data_sources.nflverse_data("team_stats", 2026)
     assert "stats_team_week_2026.csv" in captured["url"]
     assert result["row_count"] == 1
+
+
+def test_observation_refresh_updates_latest_value_without_duplicate_rows(monkeypatch):
+    from app.models import DataObservation
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    first = {
+        "sport": "nfl", "league": "NFL", "entity_type": "player",
+        "entity_id": "p-44", "entity_name": "Test Player",
+        "metric": "receiving_yards", "value_number": 55,
+        "source": "nflverse", "source_record_id": "p-44:2026:16:receiving_yards",
+        "observed_at": "2026-12-19T10:00:00+00:00", "context": {"week": 16},
+    }
+    headers = {"X-Import-Key": "edgewise-test-key"}
+    created = client.post("/api/data/observations/import", json={"observations": [first]}, headers=headers)
+    assert created.status_code == 201
+    assert created.json()["imported"] == 1
+
+    updated = {**first, "value_number": 78, "observed_at": "2026-12-19T11:00:00+00:00"}
+    refreshed = client.post("/api/data/observations/import", json={"observations": [updated]}, headers=headers)
+    assert refreshed.status_code == 201
+    assert refreshed.json()["imported"] == 0
+    assert refreshed.json()["existing_records_refreshed_or_updated"] == 1
+
+    db = TestingSessionLocal()
+    assert db.query(DataObservation).filter_by(source_record_id=first["source_record_id"]).count() == 1
+    db.close()
+    current = client.get("/api/data/observations", params={"sport": "nfl", "entity_id": "p-44"})
+    assert current.status_code == 200
+    assert current.json()[0]["value_number"] == 78
