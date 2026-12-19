@@ -1163,6 +1163,28 @@ def get_player_prop_baseline(
             "hit_rate_under": round(under / len(sample) * 100, 1) if line is not None else None,
             "push_rate": round(pushes / len(sample) * 100, 1) if line is not None else None,
         }
+    availability_metrics = {
+        "injury_status", "practice_status", "injury_type", "body_part",
+        "depth_chart_position", "roster_status",
+    }
+    availability_rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.entity_type == "player",
+            DataObservation.entity_id == player_id,
+            DataObservation.sport == sport.strip().lower(),
+            DataObservation.metric.in_(availability_metrics),
+        ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
+    ).scalars().all()
+    player_availability = {}
+    for availability_row in availability_rows:
+        if availability_row.metric in player_availability:
+            continue
+        player_availability[availability_row.metric] = {
+            "value": availability_row.value_text if availability_row.value_text is not None else availability_row.value_number,
+            "observed_at": as_utc(availability_row.observed_at).isoformat(),
+            "source": availability_row.source,
+        }
+
     opponent_groups = {}
     for row in games:
         context = row.context or {}
@@ -1221,6 +1243,7 @@ def get_player_prop_baseline(
         },
         "recent_trend": trend,
         "opponent_splits": opponent_splits,
+        "player_availability": player_availability,
         "workload": workload,
         "game_context": [
             {
