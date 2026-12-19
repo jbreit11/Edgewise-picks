@@ -767,12 +767,15 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 if not number == number:
                     continue
                 output.append({
-                    "sport": "nfl", "league": "NFL", "event_key": str(game_id),
+                    "sport": "nfl", "league": "NFL",
+                    "event_key": f"nfl:{game_id}" if game_id else "",
                     "event_start_at": None, "entity_type": "player", "entity_id": player_id,
                     "entity_name": player_name, "metric": metric,
                     "value_number": number, "value_text": None, "unit": "",
-                    "source": "nflverse", "source_record_id": f"{player_id}:{season}:{week}:{metric}",
-                    "observed_at": timestamp, "context": base_context,
+                    "source": "nflverse",
+                    "source_record_id": f"{player_id}:{f'nfl:{game_id}' if game_id else season}:{week}:{metric}",
+                    "observed_at": timestamp,
+                    "context": {**base_context, "stat_scope": "game" if game_id else "unknown", "game_id": str(game_id) if game_id else None},
                 })
     return output
 
