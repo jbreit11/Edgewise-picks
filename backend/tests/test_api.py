@@ -532,6 +532,30 @@ def test_straight_backtest_returns_comparison_breakdowns(monkeypatch):
 
 
 
+def test_historical_market_import_rejects_timezone_naive_event_time(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    row = {
+        "event_key": "naive-time",
+        "sport": "Basketball",
+        "league": "NBA",
+        "event_start_at": "2024-06-02T18:00:00",
+        "market_type": "moneyline",
+        "market_name": "Moneyline",
+        "selection": "Home",
+        "odds_american": -110,
+        "result": "win",
+        "bookmaker": "Book A",
+        "is_closing_line": True,
+    }
+    response = client.post(
+        "/api/backtest/markets/import",
+        json={"outcomes": [row]},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 422
+    assert "timezone" in response.text.lower()
+
+
 def test_straight_backtest_distinguishes_quote_count_from_unique_events(monkeypatch):
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
     rows = [
