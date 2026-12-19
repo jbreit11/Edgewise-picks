@@ -111,3 +111,8 @@ MLB player-stat responses now also include `normalized_observations`: numeric se
 #### Protected MLB roster refresh
 
 `POST /api/data/mlb/team/{team_id}/roster/refresh?season=2026&roster_type=active` fetches a current MLB roster and stores each player's roster status and position as normalized observations. It uses the same server-side import secret and deduplication rules as player-stat refresh. This gives the future baseball model a source-attributed roster context, but it does not yet determine confirmed starting lineups, injuries, batting order or pitcher availability.
+
+
+#### Protected MLB scoreboard refresh
+
+`POST /api/data/mlb/scoreboard/refresh?date=2026-07-04` retrieves the official MLB schedule/scoreboard and stores normalized event status plus home/away team scores in the shared observation store. It requires the server-side `HISTORICAL_IMPORT_KEY` in the `X-Import-Key` header. Repeat refreshes create new timestamped observations when the provider data is observed again; exact duplicate imports are skipped. This is callable on demand; it is not a continuously running feed or scheduled refresh until a hosted scheduler is configured.
