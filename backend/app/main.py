@@ -1460,6 +1460,36 @@ def get_nfl_fantasy_baseline(
     completed.sort(key=lambda game: game["game_date"] or game["event_key"], reverse=True)
     completed = completed[:limit]
     values = [game["fantasy_points"] for game in completed]
+    # Opportunity is reported separately from fantasy points: volume can be more
+    # informative than a short scoring sample, but is not itself a projection.
+    usage_metrics = ["targets", "receptions", "carries", "rushing_attempts",
+                     "passing_attempts", "offense_snaps", "snap_pct"]
+    usage_by_metric = {}
+    for row in rows:
+        if row.metric not in usage_metrics or row.value_number is None:
+            continue
+        if (row.context or {}).get("stat_scope") != "game" or not row.event_key:
+            continue
+        usage_by_metric.setdefault(row.metric, {}).setdefault(row.event_key, float(row.value_number))
+    def usage_summary(metric):
+        metric_values = []
+        for game in completed:
+            value = usage_by_metric.get(metric, {}).get(game["event_key"])
+            if value is not None:
+                metric_values.append(value)
+        def average(sample):
+            return round(sum(sample) / len(sample), 2) if sample else None
+        recent, previous = metric_values[:5], metric_values[5:10]
+        return {
+            "games_with_data": len(metric_values),
+            "last_5_average": average(recent),
+            "last_10_average": average(metric_values[:10]),
+            "previous_5_average": average(previous),
+            "recent_change": round(average(recent) - average(previous), 2) if recent and previous else None,
+            "metric_unit": "percent" if metric == "snap_pct" else "count",
+        }
+    usage = {metric: usage_summary(metric) for metric in usage_metrics
+             if usage_by_metric.get(metric)}
     def fantasy_summary(sample):
         if not sample:
             return {"games": 0, "average": None, "median": None, "minimum": None, "maximum": None}
@@ -1473,6 +1503,7 @@ def get_nfl_fantasy_baseline(
         "games_available": len(completed), "last_5": fantasy_summary(values[:5]),
         "last_10": fantasy_summary(values[:10]), "all_returned_games": fantasy_summary(values),
         "game_logs": completed,
+        "opportunity_usage": usage,
         "scoring_rules": scoring_weights,
         "average_stat_metric_coverage_percent": round(sum(game["stat_metric_coverage_percent"] for game in completed) / len(completed), 1) if completed else None,
         "data_note": "Historical fantasy points calculated from available nflverse game-level box-score metrics. Any scoring metric not present in a game row is currently treated as zero for calculation and listed as missing; this can understate points when the source row is incomplete. Check each game's metric coverage before comparing players. These are not forward projections, DFS salaries, ownership estimates, or lineup-optimized values.",
