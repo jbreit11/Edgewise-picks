@@ -1101,7 +1101,7 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
                                    observed_at: str | None = None) -> list[dict]:
     """Normalize ESPN college basketball player box-score rows as game-scoped observations."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
-    event_key = f"espn:basketball:mens-college-basketball:{event_id}"
+    event_key = f"espn:ncaab:mens-college-basketball:{event_id}"
     boxscore = payload.get("boxscore") or {}
     output = []
     for team_block in boxscore.get("players", []) if isinstance(boxscore, dict) else []:
@@ -1162,7 +1162,7 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
                         "entity_name": str(player_name), "metric": metric,
                         "value_number": number, "value_text": None, "unit": unit,
                         "source": "espn_public_data",
-                        "source_record_id": f"{event_key}:{player_id}:{metric}"[:180],
+                        "source_record_id": f"{event_key}:{player_id}:{metric}:{timestamp}"[:180],
                         "observed_at": timestamp,
                         "context": {"stat_scope": "game", "game_id": str(event_id),
                                     "team_id": team_id, "team": team_name,
