@@ -4506,6 +4506,48 @@ def test_nfl_prop_baseline_can_research_a_requested_upcoming_opponent():
     assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 110.0
 
 
+def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for index in range(8):
+            kickoff = base - timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "scenario-receiver", "entity_name": "Scenario Receiver",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:scenario-game-{index}", "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            }
+            db.add(DataObservation(
+                **common, metric="receiving_yards", value_number=60 + index * 2,
+                source_record_id=f"scenario-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="targets", value_number=8 + index,
+                source_record_id=f"scenario-targets-{index}",
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/scenario-receiver/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards"},
+    )
+    assert response.status_code == 200
+    scenario = response.json()["opportunity_scenario"]
+    assert scenario["production_metric"] == "receiving_yards"
+    assert scenario["opportunity_metric"] == "targets"
+    assert scenario["paired_games"] == 8
+    assert scenario["recent_window_paired_games"] == 5
+    assert scenario["recency_weighted_production_per_opportunity"] > 0
+    assert scenario["recent_opportunities_per_game"] == pytest.approx(10)
+    assert scenario["scenario_value"] == pytest.approx(
+        scenario["recency_weighted_production_per_opportunity"] * 10
+    )
+    assert "not a calibrated projection" in scenario["note"]
+
 def test_nfl_prop_baseline_exposes_each_available_workload_signal():
     from app.models import DataObservation
 
