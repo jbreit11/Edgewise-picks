@@ -1170,6 +1170,11 @@ def normalize_mlb_player_stats(
             stat_values = split.get("stat") or {}
             sample_size = stat_values.get("gamesPlayed")
             split_season = str(split.get("season") or season)
+            player_info = split.get("player") or {}
+            player_name = (
+                split.get("playerName") or player_info.get("fullName")
+                or stat_values.get("playerName") or f"Player {person_id}"
+            )
             for source_metric, raw_value in stat_values.items():
                 if isinstance(raw_value, bool) or raw_value is None:
                     continue
@@ -1185,7 +1190,7 @@ def normalize_mlb_player_stats(
                     "event_start_at": None,
                     "entity_type": "player",
                     "entity_id": str(person_id),
-                    "entity_name": "",
+                    "entity_name": str(player_name),
                     "metric": metric,
                     "value_number": numeric_value,
                     "value_text": None,
