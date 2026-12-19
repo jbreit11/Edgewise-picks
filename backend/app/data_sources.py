@@ -320,11 +320,10 @@ def ncaa_basketball_data(resource: str, date_value: str | None = None, season: i
         day = datetime.strptime(date_value, "%Y-%m-%d") if date_value else datetime.now(timezone.utc)
         path = f"/scoreboard/basketball-men/d1/{day:%Y/%m/%d}/all-conf"
     elif resource == "schedule":
-        day = datetime.strptime(date_value, "%Y-%m-%d") if date_value else datetime.now(timezone.utc)
-        path = f"/schedule/basketball-men/d1/{day:%Y/%m}"
+        year = season or (datetime.strptime(date_value, "%Y-%m-%d").year if date_value else datetime.now(timezone.utc).year)
+        path = f"/schedule-alt/basketball-men/d1/{year}"
     elif resource == "rankings":
-        year = season or datetime.now(timezone.utc).year
-        path = f"/rankings/basketball-men/d1/{year}"
+        path = "/rankings/basketball-men/d1/associated-press"
     elif resource == "schools":
         path = "/schools-index"
     else:
