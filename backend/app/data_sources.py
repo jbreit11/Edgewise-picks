@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import json
+import math
 import re
 
 PROVIDERS = [
@@ -328,6 +329,59 @@ def normalize_nhl_scoreboard(payload: dict, observed_at: str | None = None) -> l
                 "value_text": None, "unit": "goals", "source": "nhl_web_api",
                 "source_record_id": f"{event_key}:{side}_score", "observed_at": timestamp,
                 "context": {"side": side, "game_status": state},
+            })
+    return rows
+
+
+def normalize_nhl_leaders(payload: dict, resource: str, observed_at: str | None = None) -> list[dict]:
+    """Normalize NHL skater or goalie leader tables into player-stat observations."""
+    if resource not in {"skater_leaders", "goalie_leaders"}:
+        raise ValueError("NHL leader resource must be skater_leaders or goalie_leaders.")
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    candidates = payload if isinstance(payload, list) else None
+    if candidates is None:
+        for key in ("data", "skaters", "goalies", "leaders", "stats"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                candidates = value
+                break
+    if candidates is None:
+        candidates = []
+    excluded = {"playerId", "id", "teamAbbrev", "team", "firstName", "lastName", "name", "headshot", "position", "playerSlug", "gamesPlayed", "games_played"}
+    rows = []
+    for player in candidates:
+        if not isinstance(player, dict):
+            continue
+        player_id = player.get("playerId") or player.get("id")
+        if player_id is None:
+            continue
+        first = player.get("firstName") or {}
+        last = player.get("lastName") or {}
+        if isinstance(first, dict):
+            first = first.get("default") or ""
+        if isinstance(last, dict):
+            last = last.get("default") or ""
+        name = str(player.get("name") or f"{first} {last}".strip() or player_id)
+        team = player.get("teamAbbrev") or player.get("team") or ""
+        for metric, raw in player.items():
+            if metric in excluded or raw in (None, ""):
+                continue
+            if isinstance(raw, bool) or isinstance(raw, (dict, list)):
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(number):
+                continue
+            rows.append({
+                "sport": "nhl", "league": "NHL", "event_key": "",
+                "event_start_at": None, "entity_type": "player", "entity_id": str(player_id),
+                "entity_name": name, "metric": metric.lower(), "value_number": number,
+                "value_text": None, "unit": "", "source": "nhl_web_api",
+                "source_record_id": f"{resource}:{player_id}:{metric}",
+                "observed_at": timestamp,
+                "context": {"team": team, "resource": resource},
             })
     return rows
 
