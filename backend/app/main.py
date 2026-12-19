@@ -7,7 +7,7 @@ import time
 import os
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
 from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_espn_ncaab_boxscore, espn_ncaab_event_summary, normalize_nhl_boxscore, normalize_nhl_leaders, normalize_nhl_player_landing, normalize_nhl_roster, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
@@ -1298,9 +1298,15 @@ def get_player_prop_baseline(
     metric: str = Query(min_length=1, max_length=100),
     line: float | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
+    as_of: datetime | None = Query(default=None, description="Optional timezone-aware cutoff for a point-in-time historical view."),
     db: Session = Depends(get_db),
 ):
-    """Summarize observed game logs for research; this is not a probability forecast."""
+    """Summarize observed game logs; optional as_of creates a conservative point-in-time view."""
+    as_of_utc = None
+    if as_of is not None:
+        if as_of.tzinfo is None or as_of.utcoffset() is None:
+            raise HTTPException(status_code=422, detail="as_of must include a timezone offset, such as Z or +00:00.")
+        as_of_utc = as_utc(as_of)
     # Deduplicate in the database before building the game sample. Applying a
     # raw-row LIMIT first can let duplicate provider snapshots crowd out older
     # unique games; removing the cap entirely can make this endpoint unbounded.
@@ -1318,6 +1324,8 @@ def get_player_prop_baseline(
         DataObservation.event_key.is_not(None),
         DataObservation.value_number.is_not(None),
         DataObservation.context["stat_scope"].as_string() == "game",
+        *([DataObservation.event_start_at.is_not(None), DataObservation.event_start_at < as_of_utc,
+           DataObservation.observed_at <= as_of_utc] if as_of_utc is not None else []),
     ).subquery()
     rows = db.execute(
         select(DataObservation)
@@ -1364,6 +1372,7 @@ def get_player_prop_baseline(
                 DataObservation.sport == sport.strip().lower(),
                 DataObservation.event_key.in_(event_keys),
                 DataObservation.metric.in_(workload_candidates),
+                *([DataObservation.observed_at <= as_of_utc] if as_of_utc is not None else []),
             ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
         ).scalars().all()
         workload_by_metric = {}
@@ -1431,6 +1440,7 @@ def get_player_prop_baseline(
             DataObservation.entity_id == player_id,
             DataObservation.sport == sport.strip().lower(),
             DataObservation.metric.in_(availability_metrics),
+            *([DataObservation.observed_at <= as_of_utc] if as_of_utc is not None else []),
         ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
     ).scalars().all()
     player_availability = {}
@@ -1493,6 +1503,8 @@ def get_player_prop_baseline(
                     DataObservation.context["stat_scope"].as_string() == "game",
                     DataObservation.context["opponent_team_id"].as_string().in_(opponent_ids),
                     DataObservation.event_key.is_not(None),
+                    *([DataObservation.event_start_at.is_not(None), DataObservation.event_start_at < as_of_utc,
+                       DataObservation.observed_at <= as_of_utc] if as_of_utc is not None else []),
                 ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(12000)
             ).scalars().all()
             defense_values = {}
@@ -1566,6 +1578,8 @@ def get_player_prop_baseline(
             DataObservation.context["opponent_team_id"].as_string().in_(opponent_ids),
             DataObservation.event_key.is_not(None),
             DataObservation.value_number.is_not(None),
+            *([DataObservation.event_start_at.is_not(None), DataObservation.event_start_at < as_of_utc,
+               DataObservation.observed_at <= as_of_utc] if as_of_utc is not None else []),
         ).subquery()
         player_rows = db.execute(
             select(DataObservation)
@@ -1675,6 +1689,13 @@ def get_player_prop_baseline(
     return {
         "player_id": player_id, "sport": sport.strip().lower(), "metric": metric.strip().lower(),
         "line": line, "games_available": len(values),
+        "as_of": as_of_utc.isoformat() if as_of_utc is not None else None,
+        "point_in_time_mode": as_of_utc is not None,
+        "point_in_time_note": (
+            "Only game observations with a known kickoff before the cutoff and records observed by the cutoff are included. "
+            "Rows without kickoff timestamps are excluded to reduce look-ahead risk; this is a research filter, not proof of a calibrated backtest."
+            if as_of_utc is not None else None
+        ),
         "consistency": {
             "sample_games": len(values),
             "sample_standard_deviation": round(volatility, 3) if volatility is not None else None,
