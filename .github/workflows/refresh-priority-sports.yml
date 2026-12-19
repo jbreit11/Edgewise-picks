@@ -140,7 +140,7 @@ jobs:
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/sportapi/$SPORT/scoreboard/refresh?date=$GAME_DATE&tz=America%2FChicago" || echo "SportAPI $SPORT refresh skipped or unavailable"
           done
-          for LEAGUE in eng.2 eng.3 eng.4 esp.2 ger.2 ita.2 fra.2 ned.2 sco.2 por.1 bra.1 arg.1 mex.1 uefa.champions uefa.europa; do
+          for LEAGUE in eng.2 eng.3 eng.4 esp.2 ger.2 ita.2 fra.2 ned.2 sco.2 por.1 bra.1 arg.1 mex.1 uefa.champions uefa.europa ned.3 sco.3 sco.4 bel.1 aut.1 gre.1 tur.1 den.1 nor.1 swe.1 cyp.1 irl.1 ksa.1 jpn.1 chn.1 ind.1 tha.1 mys.1 idn.1 sgp.1 aus.1 eng.w.1 esp.w.1 fra.w.1 ned.w.1 caf.champions caf.confed rsa.1 nga.1 gha.1 afc.champions; do
             curl --fail --silent --show-error --retry 1 --max-time 90 \
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/espn/soccer/$LEAGUE/scoreboard/refresh?date=$GAME_DATE" || echo "No scoreboard for soccer league $LEAGUE"
