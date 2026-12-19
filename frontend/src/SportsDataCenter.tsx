@@ -14,7 +14,7 @@ type PlayerMetric = { metric: string; value_number: number | null; value_text: s
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
-type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
+type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -346,6 +346,15 @@ export default function SportsDataCenter() {
                 </tr>)}
               </tbody></table>
               <p className="muted smallnote">Descriptive split only. Small samples are noisy; this does not measure opponent defensive strength.</p>
+            </div>}
+            {Object.keys(baseline.player_availability).length > 0 && <div className="tablewrap">
+              <h4>Latest availability &amp; role information</h4>
+              <table><thead><tr><th>Signal</th><th>Latest value</th><th>Updated</th></tr></thead><tbody>
+                {Object.entries(baseline.player_availability).map(([key, item]) => <tr key={key}>
+                  <td>{key.replaceAll('_', ' ')}</td><td>{item.value ?? '—'}</td><td>{new Date(item.observed_at).toLocaleString()}</td>
+                </tr>)}
+              </tbody></table>
+              <p className="muted smallnote">Provider-reported status and depth chart data can lag official team announcements. Verify late injury news before betting.</p>
             </div>}
             {baseline.game_context.length > 0 && <div className="tablewrap">
               <h4>Game environment &amp; matchup history</h4>
