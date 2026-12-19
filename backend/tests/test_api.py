@@ -3753,6 +3753,39 @@ def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
     assert "not forward projections" in ppr.json()["data_note"]
 
 
+
+def test_market_odds_persistence_retains_price_changes_without_duplicate_unchanged_quotes():
+    from app.main import persist_market_odds
+
+    base_time = datetime(2026, 12, 19, 10, tzinfo=timezone.utc)
+    base = {
+        "event_key": "test:nfl:movement", "sport": "nfl", "league": "NFL",
+        "event_start_at": base_time + timedelta(days=1), "market_type": "moneyline",
+        "market_name": "Moneyline", "selection": "GB", "line_value": None,
+        "odds_american": -150, "bookmaker": "DraftKings", "source": "test",
+        "source_record_id": "movement-gb-dk", "snapshot_type": "update",
+        "observed_at": base_time,
+    }
+    with TestingSessionLocal() as db:
+        assert persist_market_odds(db, [base]) == (1, 0)
+        unchanged = {**base, "observed_at": base_time + timedelta(minutes=10)}
+        assert persist_market_odds(db, [unchanged]) == (0, 1)
+        moved = {**base, "odds_american": -135,
+                 "observed_at": base_time + timedelta(minutes=20)}
+        assert persist_market_odds(db, [moved]) == (1, 0)
+        rows = db.query(MarketOddsSnapshot).filter(
+            MarketOddsSnapshot.event_key == "test:nfl:movement"
+        ).all()
+        assert len(rows) == 2
+    response = client.get("/api/odds/movement", params={"event_key": "test:nfl:movement"})
+    assert response.status_code == 200
+    movement = response.json()["movements"][0]
+    assert movement["opening_odds_american"] == -150
+    assert movement["current_odds_american"] == -135
+    assert movement["snapshots"] == 2
+    assert movement["price_changed"] is True
+
+
 def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     from app.models import MarketOddsSnapshot
 
