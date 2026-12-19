@@ -1483,12 +1483,18 @@ def refresh_priority_sports_data(
                 schedule_result = nflverse_data("schedules", season)
                 today = datetime.now(timezone.utc).date()
                 recent_schedule_rows = []
+                schedule_context_by_game = {}
                 schedule_dates = set()
                 for schedule_row in schedule_result.get("data", []):
                     game_id_value = schedule_row.get("game_id")
                     game_day_value = schedule_row.get("game_date") or schedule_row.get("gameday")
                     if not game_id_value or not game_day_value:
                         continue
+                    schedule_context_by_game[str(game_id_value)] = {
+                        "away_team": str(schedule_row.get("away_team") or "").upper(),
+                        "home_team": str(schedule_row.get("home_team") or "").upper(),
+                        "game_date": str(game_day_value),
+                    }
                     try:
                         game_day = datetime.fromisoformat(str(game_day_value).replace("Z", "+00:00")).date()
                     except ValueError:
@@ -1527,6 +1533,28 @@ def refresh_priority_sports_data(
                     ]
                     if len(matches) == 1:
                         nfl_event_aliases[f"nfl:{game_id_value}"] = f"espn:football:NFL:{matches[0]}"
+                # Attach opponent and venue context from the official nflverse schedule.
+                # This is based on game_id + team identity, never inferred from the score.
+                for observation in observations:
+                    context = observation.get("context") or {}
+                    game_id_value = context.get("game_id")
+                    schedule_context = schedule_context_by_game.get(str(game_id_value)) if game_id_value else None
+                    team = str(context.get("team") or "").upper()
+                    if not schedule_context or not team:
+                        continue
+                    away_team = schedule_context["away_team"]
+                    home_team = schedule_context["home_team"]
+                    if team == away_team:
+                        context.update({
+                            "opponent_team": home_team, "opponent_team_id": home_team,
+                            "home_away": "away", "game_date": schedule_context["game_date"],
+                        })
+                    elif team == home_team:
+                        context.update({
+                            "opponent_team": away_team, "opponent_team_id": away_team,
+                            "home_away": "home", "game_date": schedule_context["game_date"],
+                        })
+                    observation["context"] = context
                 aliased_observations = []
                 for observation in observations:
                     alias = nfl_event_aliases.get(observation.get("event_key"))
