@@ -4253,4 +4253,4 @@ def test_player_prop_baseline_deduplicates_before_applying_game_limit():
         params={"sport": "nfl", "metric": "receiving_yards"},
     )
     assert response.status_code == 200
-    assert response.json()["sample"]["games"] == 2
+    assert response.json()["games_available"] == 2
