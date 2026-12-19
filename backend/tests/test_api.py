@@ -360,3 +360,22 @@ def test_straight_backtest_can_filter_by_bookmaker_and_market_name(monkeypatch):
     data = response.json()
     assert data["bets_tested"] == 1 and data["wins"] == 1
     assert data["bookmaker"] == "Book A" and data["market_name"] == "Player Points"
+
+
+def test_straight_backtest_reports_odds_band_performance(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"band-a","sport":"Basketball","league":"Test","event_start_at":"2024-04-01T18:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Favorite","odds_american":-200,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"band-b","sport":"Basketball","league":"Test","event_start_at":"2024-04-01T19:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Favorite","odds_american":-180,"result":"loss","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"band-c","sport":"Basketball","league":"Test","event_start_at":"2024-04-01T20:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Underdog","odds_american":150,"result":"win","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post("/api/backtest/markets/import", json={"outcomes":rows}, headers={"X-Import-Key":"test-secret"})
+    assert imported.status_code == 201
+    response = client.get("/api/backtest/straight-bets", params={"start_date":"2024-04-01","end_date":"2024-04-01","stake":10})
+    assert response.status_code == 200
+    data = response.json()
+    bands = {item["odds_band"]: item for item in data["odds_band_breakdown"]}
+    assert bands["-200 to -151"]["bets_tested"] == 2
+    assert bands["-200 to -151"]["wins"] == 1
+    assert bands["+150 to +199"]["wins"] == 1
+    assert data["bets_tested"] == 3
