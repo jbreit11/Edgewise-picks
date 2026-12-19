@@ -1618,7 +1618,7 @@ def refresh_priority_sports_data(
                         event_id = espn_event.get("id")
                         if event_id and len(event_teams) == 2:
                             espn_events_by_date.setdefault(game_day, []).append((
-                                str(event_id), event_teams, event.get("date") or competition.get("date")
+                                str(event_id), event_teams, espn_event.get("date") or competition.get("date")
                             ))
                 nfl_event_aliases = {}
                 for game_id_value, game_day, game_teams in recent_schedule_rows:
