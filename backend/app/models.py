@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, Float, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
 
@@ -23,3 +23,31 @@ class Pick(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     result: Mapped[str] = mapped_column(String(10), default="pending", nullable=False)
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MoneylineParlay(Base):
+    __tablename__ = "moneyline_parlays"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    category: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    stake: Mapped[float] = mapped_column(Float, nullable=False)
+    combined_odds_american: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    result: Mapped[str] = mapped_column(String(10), default="pending", nullable=False)
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    legs: Mapped[list["MoneylineParlayLeg"]] = relationship(
+        back_populates="parlay", cascade="all, delete-orphan"
+    )
+
+
+class MoneylineParlayLeg(Base):
+    __tablename__ = "moneyline_parlay_legs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    parlay_id: Mapped[int] = mapped_column(ForeignKey("moneyline_parlays.id"), nullable=False)
+    event: Mapped[str] = mapped_column(String(200), nullable=False)
+    sport: Mapped[str] = mapped_column(String(80), nullable=False)
+    selection: Mapped[str] = mapped_column(String(200), nullable=False)
+    odds_american: Mapped[int] = mapped_column(Integer, nullable=False)
+    parlay: Mapped["MoneylineParlay"] = relationship(back_populates="legs")
