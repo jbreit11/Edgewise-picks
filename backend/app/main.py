@@ -1579,6 +1579,9 @@ def refresh_priority_sports_data(
                         "away_team": str(schedule_row.get("away_team") or "").upper(),
                         "home_team": str(schedule_row.get("home_team") or "").upper(),
                         "game_date": str(game_day_value),
+                        "season_type": schedule_row.get("season_type"),
+                        "game_type": schedule_row.get("game_type"),
+                        "week": schedule_row.get("week"),
                     }
                     try:
                         game_day = datetime.fromisoformat(str(game_day_value).replace("Z", "+00:00")).date()
@@ -1607,17 +1610,22 @@ def refresh_priority_sports_data(
                         } - {""}
                         event_id = espn_event.get("id")
                         if event_id and len(event_teams) == 2:
-                            espn_events_by_date.setdefault(game_day, []).append((str(event_id), event_teams))
+                            espn_events_by_date.setdefault(game_day, []).append((
+                                str(event_id), event_teams, event.get("date") or competition.get("date")
+                            ))
                 nfl_event_aliases = {}
                 for game_id_value, game_day, game_teams in recent_schedule_rows:
                     if len(game_teams) != 2:
                         continue
                     matches = [
-                        event_id for event_id, event_teams in espn_events_by_date.get(game_day.isoformat(), [])
+                        (event_id, event_start) for event_id, event_teams, event_start
+                        in espn_events_by_date.get(game_day.isoformat(), [])
                         if event_teams == game_teams
                     ]
                     if len(matches) == 1:
-                        nfl_event_aliases[f"nfl:{game_id_value}"] = f"espn:football:NFL:{matches[0]}"
+                        nfl_event_aliases[f"nfl:{game_id_value}"] = f"espn:football:NFL:{matches[0][0]}"
+                        if matches[0][1]:
+                            schedule_context_by_game[game_id_value]["event_start_at"] = matches[0][1]
                 # Attach opponent and venue context from the official nflverse schedule.
                 # This is based on game_id + team identity, never inferred from the score.
                 for observation in observations:
@@ -1625,7 +1633,25 @@ def refresh_priority_sports_data(
                     game_id_value = context.get("game_id")
                     schedule_context = schedule_context_by_game.get(str(game_id_value)) if game_id_value else None
                     team = str(context.get("team") or "").upper()
-                    if not schedule_context or not team:
+                    if not schedule_context:
+                        continue
+                    raw_start = schedule_context.get("event_start_at") or schedule_context.get("game_date")
+                    if raw_start:
+                        try:
+                            parsed_start = datetime.fromisoformat(str(raw_start).replace("Z", "+00:00"))
+                            if parsed_start.tzinfo is None:
+                                parsed_start = parsed_start.replace(tzinfo=timezone.utc)
+                            observation["event_start_at"] = parsed_start
+                        except ValueError:
+                            pass
+                    context.update({
+                        "game_date": schedule_context["game_date"],
+                        "season_type": schedule_context.get("season_type"),
+                        "game_type": schedule_context.get("game_type"),
+                        "week": schedule_context.get("week") or context.get("week"),
+                    })
+                    if not team:
+                        observation["context"] = context
                         continue
                     away_team = schedule_context["away_team"]
                     home_team = schedule_context["home_team"]
