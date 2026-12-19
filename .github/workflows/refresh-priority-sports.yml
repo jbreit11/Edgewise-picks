@@ -55,8 +55,8 @@ jobs:
             exit 0
           fi
           for RESOURCE in skater_leaders goalie_leaders; do
-            curl --fail --silent --show-error --retry 2 --max-time 45 \\
-              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \\
+            curl --fail --silent --show-error --retry 2 --max-time 45 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/pro/nhl/$RESOURCE/refresh"
           done
 
