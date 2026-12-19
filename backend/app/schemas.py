@@ -76,6 +76,9 @@ class MoneylineParlayCreate(BaseModel):
             raise ValueError("Every Favorites leg must have negative American odds.")
         if self.category == "underdogs" and any(leg.odds_american <= 0 for leg in self.legs):
             raise ValueError("Every Underdogs leg must have positive American odds.")
+        event_keys = [" ".join(leg.event.split()).casefold() for leg in self.legs]
+        if len(event_keys) != len(set(event_keys)):
+            raise ValueError("A moneyline parlay can include only one leg per event; same-game outcomes are correlated and cannot be priced by multiplying independent odds.")
         return self
 
 
