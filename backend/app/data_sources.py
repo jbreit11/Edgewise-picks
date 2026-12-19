@@ -26,7 +26,7 @@ PROVIDERS = [
         "id": "mlb_stats_api",
         "name": "MLB Stats API",
         "sports": ["baseball"],
-        "data": ["schedules", "scores", "teams", "rosters", "players", "game_feeds", "historical_stats"],
+        "data": ["schedules", "scores", "teams", "rosters", "players", "game_feeds", "historical_stats", "player_season_stats", "player_game_logs"],
         "access": "No API key",
         "freshness": "Live and historical endpoints; verify individual feed update times",
         "limitations": "MLB only. Review MLB terms and attribution requirements before commercial use.",
@@ -155,8 +155,10 @@ def sportscore_data(
         raise ValueError("SportScore does not document this sport.")
     if resource in {"team", "standings", "topscorers", "player", "leaders", "team-leaders", "bracket"} and not slug:
         raise ValueError("This resource requires a competition, team, or player slug.")
-    if resource in {"match", "tracker"} and not match_id and not slug:
-        raise ValueError("This resource requires a match id or slug.")
+    if resource == "match" and not match_id and not slug:
+        raise ValueError("The match resource requires a match id or slug.")
+    if resource == "tracker" and not match_id:
+        raise ValueError("The tracker resource requires a match id.")
     params = {"sport": provider_sport}
     if slug:
         params["slug"] = slug
@@ -240,4 +242,49 @@ def event_weather(latitude: float, longitude: float, event_date: str, event_hour
         "attribution_text": "Weather data by Open-Meteo.com",
         "license_note": "Free API access is for non-commercial use. Commercial use requires an appropriate Open-Meteo plan or permission. Weather data requires CC BY 4.0 attribution.",
         "note": "Weather is venue-specific only when the supplied coordinates identify the venue. Forecasts can change; historical observations are not the forecast that bettors saw before the game.",
+    }
+
+
+
+def mlb_player_stats(person_id: int, season: int, group: str = "hitting", stats: str = "season") -> dict:
+    """Fetch a player's MLB season stats or game log from the public MLB Stats API."""
+    if group not in {"hitting", "pitching", "fielding"}:
+        raise ValueError("MLB stats group must be hitting, pitching, or fielding.")
+    if stats not in {"season", "gameLog", "yearByYear"}:
+        raise ValueError("Unsupported MLB stats split.")
+    params = urlencode({"stats": stats, "group": group, "season": season})
+    url = f"https://statsapi.mlb.com/api/v1/people/{person_id}/stats?{params}"
+    payload = _get_json(url)
+    return {
+        "provider": "mlb_stats_api",
+        "resource": "player_stats",
+        "person_id": person_id,
+        "season": season,
+        "group": group,
+        "split": stats,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url,
+        "attribution_required": False,
+        "data": payload,
+        "note": "MLB-only official statistics. Confirm season/split and sample size before comparing players.",
+    }
+
+
+def mlb_team_roster(team_id: int, season: int, roster_type: str = "active") -> dict:
+    """Fetch a team's MLB roster for a season."""
+    if roster_type not in {"active", "40Man", "nonRoster"}:
+        raise ValueError("Roster type must be active, 40Man, or nonRoster.")
+    params = urlencode({"rosterType": roster_type, "season": season})
+    url = f"https://statsapi.mlb.com/api/v1/teams/{team_id}/roster?{params}"
+    payload = _get_json(url)
+    return {
+        "provider": "mlb_stats_api",
+        "resource": "team_roster",
+        "team_id": team_id,
+        "season": season,
+        "roster_type": roster_type,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url,
+        "attribution_required": False,
+        "data": payload,
     }
