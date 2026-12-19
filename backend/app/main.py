@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 from itertools import combinations
 import secrets
 import math
+import time
 import os
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -468,6 +469,76 @@ def refresh_espn_event_odds(
         "source_url": result["source_url"],
         "note": "Only markets with valid American prices are stored. ESPN coverage and provider availability vary by event.",
     }
+
+
+
+@app.post("/api/data/espn/{sport}/odds/refresh")
+def refresh_espn_scoreboard_odds(
+    sport: str = Path(pattern="^(nfl|ncaab|nhl)$"),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    max_events: int = Query(default=20, ge=1, le=30),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Refresh odds for upcoming/live games on a date, with a conservative event cap."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        scoreboard_result = espn_scoreboard(sport, date_value)
+    except (ValueError, ProviderError) as exc:
+        raise HTTPException(status_code=502 if isinstance(exc, ProviderError) else 400, detail=str(exc)) from exc
+    events = scoreboard_result["data"].get("events", [])
+    selected = []
+    for event in events:
+        competition = (event.get("competitions") or [{}])[0]
+        status_data = competition.get("status") or event.get("status") or {}
+        status_type = status_data.get("type") or {}
+        if status_type.get("completed") is True:
+            continue
+        competitors = competition.get("competitors") or []
+        home = next((team for team in competitors if team.get("homeAway") == "home"), {})
+        away = next((team for team in competitors if team.get("homeAway") == "away"), {})
+        home_team = home.get("team") or {}
+        away_team = away.get("team") or {}
+        selected.append({
+            "id": str(event.get("id") or ""),
+            "date": event.get("date"),
+            "home": home_team.get("abbreviation") or home_team.get("displayName") or "Home",
+            "away": away_team.get("abbreviation") or away_team.get("displayName") or "Away",
+        })
+    selected = [event for event in selected if event["id"].isdigit()][:max_events]
+    total_inserted = 0
+    total_updated = 0
+    events_with_quotes = 0
+    failures = []
+    for index, event in enumerate(selected):
+        try:
+            odds_result = espn_event_odds(sport, event["id"])
+            quotes = normalize_espn_odds(
+                odds_result["data"], sport, event["id"], event["home"], event["away"],
+                event["date"], odds_result["checked_at"],
+            )
+            inserted, updated = persist_market_odds(db, quotes)
+            total_inserted += inserted
+            total_updated += updated
+            if quotes:
+                events_with_quotes += 1
+        except (ValueError, ProviderError) as exc:
+            failures.append({"event_id": event["id"], "reason": str(exc)})
+        if index < len(selected) - 1:
+            time.sleep(0.25)
+    return {
+        "sport": sport, "date": date_value or date.today().isoformat(),
+        "events_seen": len(events), "events_checked": len(selected),
+        "events_with_odds": events_with_quotes,
+        "quotes_inserted": total_inserted, "quotes_updated": total_updated,
+        "failures": failures, "checked_at": datetime.now(timezone.utc).isoformat(),
+        "note": "Only upcoming/live events within the event cap were checked. Missing odds are not inferred; ESPN coverage and terms are not guaranteed.",
+    }
+
 
 
 @app.get("/api/odds")
