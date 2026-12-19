@@ -3355,3 +3355,33 @@ def test_ncaab_boxscore_refresh_fetches_only_live_or_final_events_and_persists_p
     assert len(saved.json()) == 2
     assert all(row["context"]["stat_scope"] == "game" for row in saved.json())
 
+
+
+def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecasting():
+    from app.models import DataObservation
+    base = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    values = [24, 18, 20, 30, 12]
+    with TestingSessionLocal() as db:
+        for index, value in enumerate(values):
+            db.add(DataObservation(
+                sport="ncaab", league="NCAA Men's Division I", entity_type="player",
+                entity_id="prop-player-1", entity_name="Example Guard", metric="points",
+                value_number=value, unit="points", source="test-feed",
+                source_record_id=f"prop-game-{index}", event_key=f"ncaab:prop-game-{index}",
+                observed_at=base + timedelta(days=index),
+                context={"stat_scope": "game", "game_date": (base + timedelta(days=index)).date().isoformat()},
+            ))
+        db.commit()
+    response = client.get(
+        "/api/data/players/prop-player-1/prop-baseline",
+        params={"sport": "ncaab", "metric": "points", "line": 20},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["games_available"] == 5
+    assert data["last_5"]["games"] == 5
+    assert data["last_5"]["average"] == 20.8
+    assert data["last_5"]["hit_rate_over"] == 40.0
+    assert data["last_5"]["hit_rate_under"] == 40.0
+    assert data["last_5"]["push_rate"] == 20.0
+    assert "not predictive probabilities" in data["data_note"]
