@@ -3813,7 +3813,7 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 54.17
     # Opaque event IDs sort the opposite way from actual kickoff dates here.
     # The oldest 100-yard game must fall outside the five-game window.
-    assert wr["production_allowed"]["receiving_yards"]["last_5_average"] == 45
+    assert wr["production_allowed"]["receiving_yards"]["last_5_average"] == 40
     assert wr["production_allowed"]["receptions"]["average_allowed"] == 9
     assert te["production_allowed"]["receiving_yards"]["average_allowed"] == 35
     assert "not adjusted" in defense["note"]
