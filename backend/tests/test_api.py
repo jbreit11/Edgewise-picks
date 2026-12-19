@@ -2262,6 +2262,8 @@ def test_league_edge_scan_requires_positive_chronological_holdout_to_promote_can
     assert segment["holdout"]["bets_tested"] == 30
     assert segment["holdout_gate_passed"] is True
     assert segment["holdout"]["roi_percent"] > 0
+    assert segment["average_decimal_odds"] == 2.2
+    assert segment["average_implied_probability_percent"] == 45.45
     assert segment["candidate_for_replication"] is True
     assert segment["validation_status"] == "positive_holdout_needs_replication"
 
