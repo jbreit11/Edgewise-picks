@@ -4342,3 +4342,79 @@ def test_nfl_position_defense_deduplicates_before_query_limit():
     assert wr["production_allowed"]["receiving_yards"]["games"] == 2
     assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 70
 
+
+
+def test_prop_baseline_as_of_excludes_future_games_and_later_availability():
+    from app.models import DataObservation
+
+    cutoff = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for event_key, kickoff, yards, observed in (
+            ("nfl:prior-game", datetime(2026, 10, 10, tzinfo=timezone.utc), 60, datetime(2026, 10, 11, tzinfo=timezone.utc)),
+            # Deliberately make this future game's row appear observed before cutoff:
+            # kickoff filtering must still prevent its outcome leaking into history.
+            ("nfl:future-game", datetime(2026, 10, 20, tzinfo=timezone.utc), 180, datetime(2026, 10, 12, tzinfo=timezone.utc)),
+        ):
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id="asof-player", entity_name="As Of Receiver",
+                metric="receiving_yards", value_number=yards, unit="yards",
+                source="nflverse", source_record_id=f"{event_key}:player",
+                event_key=event_key, event_start_at=kickoff, observed_at=observed,
+                context={"stat_scope": "game", "opponent_team_id": "BBB",
+                         "opponent_team": "Bears", "position": "WR"},
+            ))
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="team",
+                entity_id="OFF", entity_name="Offense", metric="passing_yards",
+                value_number=yards + 100, unit="yards", source="nflverse",
+                source_record_id=f"{event_key}:team", event_key=event_key,
+                event_start_at=kickoff, observed_at=observed,
+                context={"stat_scope": "game", "opponent_team_id": "BBB",
+                         "opponent_team": "Bears"},
+            ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="asof-player", entity_name="As Of Receiver",
+            metric="injury_status", value_text="questionable", value_number=None,
+            source="nflverse", source_record_id="asof-injury-old",
+            event_key="", event_start_at=None,
+            observed_at=datetime(2026, 10, 14, tzinfo=timezone.utc),
+            context={},
+        ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="asof-player", entity_name="As Of Receiver",
+            metric="injury_status", value_text="out", value_number=None,
+            source="nflverse", source_record_id="asof-injury-new",
+            event_key="", event_start_at=None,
+            observed_at=datetime(2026, 10, 16, tzinfo=timezone.utc),
+            context={},
+        ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/asof-player/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards",
+                "line": 50, "as_of": "2026-10-15T00:00:00Z"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["point_in_time_mode"] is True
+    assert data["as_of"] == "2026-10-15T00:00:00+00:00"
+    assert data["games_available"] == 1
+    assert data["recent_trend"] is None
+    assert data["game_context"][0]["event_key"] == "nfl:prior-game"
+    assert data["player_availability"]["injury_status"]["value"] == "questionable"
+    assert data["opponent_defense"][0]["games_sampled"] == 1
+    assert data["opponent_defense"][0]["offensive_production_allowed"]["passing_yards"]["average_allowed"] == 160
+
+
+def test_prop_baseline_as_of_requires_timezone_aware_cutoff():
+    response = client.get(
+        "/api/data/players/any-player/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards",
+                "as_of": "2026-10-15T00:00:00"},
+    )
+    assert response.status_code == 422
+    assert "timezone offset" in response.json()["detail"]
