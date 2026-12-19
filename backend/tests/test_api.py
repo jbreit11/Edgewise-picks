@@ -4032,6 +4032,39 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     assert "labeled fresh or stale" in payload["data_note"]
 
 
+def test_soccer_no_vig_requires_all_three_moneyline_outcomes():
+    from app.models import MarketOddsSnapshot
+
+    observed = datetime.now(timezone.utc)
+    with TestingSessionLocal() as db:
+        for bookmaker, prices in [
+            ("IncompleteBook", {"Home FC": 120, "Away FC": -110}),
+            ("CompleteBook", {"Home FC": 120, "Away FC": -110, "Draw": 240}),
+        ]:
+            for selection, odds in prices.items():
+                db.add(MarketOddsSnapshot(
+                    event_key="espn:soccer:eng.1:three-way-check",
+                    sport="soccer", league="eng.1",
+                    event_start_at=observed + timedelta(days=1),
+                    market_type="moneyline", market_name="Match Result",
+                    selection=selection, line_value=None, odds_american=odds,
+                    bookmaker=bookmaker, source="test",
+                    source_record_id=f"{bookmaker}:{selection}",
+                    snapshot_type="update", observed_at=observed,
+                ))
+        db.commit()
+
+    response = client.get("/api/odds/compare", params={
+        "sport": "soccer", "event_key": "espn:soccer:eng.1:three-way-check",
+    })
+    assert response.status_code == 200
+    market = response.json()["markets"][0]
+    assert [row["bookmaker"] for row in market["book_no_vig_baselines"]] == ["CompleteBook"]
+    baseline = market["book_no_vig_baselines"][0]
+    assert baseline["quotes_included"] == 3
+    assert set(baseline["selections"]) == {"Home FC", "Away FC", "Draw"}
+
+
 def test_odds_compare_does_not_drop_older_markets_when_feed_history_exceeds_old_query_cap():
     from app.models import MarketOddsSnapshot
 
