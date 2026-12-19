@@ -7,12 +7,14 @@ The API is packaged in the included Dockerfile and listens on the port supplied 
 - `FRONTEND_ORIGINS`: comma-separated exact browser origins allowed to call the API. Set this to the published app origin.
 - `HISTORICAL_IMPORT_KEY`: a long random secret required by the historical data import endpoint. Keep it only in the hosting provider's secret settings; never put it in the frontend or GitHub source.
 
-## Historical moneyline backtesting foundation
-- `POST /api/backtest/historical/import` accepts up to 5,000 licensed historical outcome/odds rows per batch and requires the `X-Import-Key` header.
-- Store one row per event side, including the American closing price and final result (`win`, `loss`, or `push`). Include sport, league, event identifier, event start, and bookmaker.
-- `GET /api/backtest/moneyline-parlays` evaluates historical same-day combinations by category, leg count, date range, optional sport, and stake. It reports wins, losses, pushes, win rate, total staked, net profit, and ROI.
+## Historical backtesting foundation
+- `POST /api/backtest/historical/import` accepts up to 5,000 historical moneyline outcome/odds rows per batch and requires the `X-Import-Key` header.
+- `POST /api/backtest/markets/import` accepts up to 5,000 historical straight-bet rows per batch and requires the same secret header. Supported market types are moneyline, spread, total, and player prop.
+- Import each selectable side as its own row: home and away spread selections, Over and Under totals, and Over and Under player props. Store the actual line value, American closing price, final result (`win`, `loss`, or `push`), sport, league, event identifier, event start, and bookmaker.
+- `GET /api/backtest/straight-bets` evaluates straight bets over a date range, with optional filters for market type, sport, league, bookmaker, and market name. It reports sample size, wins, losses, pushes, win rate, total staked, net profit, and ROI. Pushes return the stake and are excluded from the settled-stake ROI denominator.
+- `GET /api/backtest/moneyline-parlays` evaluates historical same-day combinations by category, leg count, date range, optional sport, and stake. Parlays remain separate from straight-bet performance.
 - Backtests are capped at 50,000 combinations per request. The API only evaluates rows marked as closing lines.
-- A historical import is not included in the repository: we still need to select a data vendor and license a suitable historical odds/results dataset. Results are only as complete and trustworthy as that source's coverage, timestamps, and bookmaker data.
+- A historical import is not included in the repository: we still need to find a suitable free or low-cost historical odds/results source. No paid provider should be purchased unless the user explicitly approves it. Results are only as complete and trustworthy as that source's coverage, timestamps, and bookmaker data.
 
 ## Before connecting the mobile app
 1. Deploy this folder as a Docker web service.
