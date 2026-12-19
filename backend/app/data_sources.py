@@ -296,6 +296,71 @@ def normalize_mlb_player_stats(
     return normalized
 
 
+def normalize_mlb_scoreboard(payload: dict, game_date: str, observed_at: str | None = None) -> list[dict]:
+    """Normalize MLB schedule, game status and team scores into event/team observations."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    rows = []
+    for date_block in payload.get("dates", []):
+        for game in date_block.get("games", []):
+            game_pk = game.get("gamePk")
+            if game_pk is None:
+                continue
+            event_key = f"mlb:{game_pk}"
+            game_start = game.get("gameDate")
+            status = game.get("status") or {}
+            status_text = status.get("detailedState") or status.get("abstractGameState") or ""
+            for metric, value in (
+                ("game_status", status_text),
+                ("game_abstract_status", status.get("abstractGameState") or ""),
+            ):
+                if value:
+                    rows.append({
+                        "sport": "baseball", "league": "MLB", "event_key": event_key,
+                        "event_start_at": game_start, "entity_type": "event",
+                        "entity_id": str(game_pk), "entity_name": game.get("description") or "",
+                        "metric": metric, "value_number": None, "value_text": str(value),
+                        "unit": "", "source": "mlb_stats_api",
+                        "source_record_id": f"{event_key}:{game_date}:{metric}",
+                        "observed_at": timestamp,
+                        "context": {"game_date": game_date, "game_type": game.get("gameType")},
+                    })
+            teams = game.get("teams") or {}
+            for side in ("away", "home"):
+                team_data = teams.get(side) or {}
+                team = team_data.get("team") or {}
+                team_id = team.get("id")
+                if team_id is None:
+                    continue
+                team_name = team.get("name") or ""
+                score = team_data.get("score")
+                rows.append({
+                    "sport": "baseball", "league": "MLB", "event_key": event_key,
+                    "event_start_at": game_start, "entity_type": "team",
+                    "entity_id": str(team_id), "entity_name": team_name,
+                    "metric": f"{side}_score", "value_number": float(score) if score is not None else None,
+                    "value_text": None, "unit": "runs", "source": "mlb_stats_api",
+                    "source_record_id": f"{event_key}:{game_date}:{side}_score",
+                    "observed_at": timestamp,
+                    "context": {"side": side, "game_status": status_text},
+                })
+    return rows
+
+
+def mlb_scoreboard(game_date: str) -> dict:
+    """Fetch official MLB schedule and normalize event status and team scores."""
+    datetime.strptime(game_date, "%Y-%m-%d")
+    params = urlencode({"sportId": 1, "date": game_date, "hydrate": "team,linescore"})
+    url = f"https://statsapi.mlb.com/api/v1/schedule?{params}"
+    payload = _get_json(url)
+    checked_at = datetime.now(timezone.utc).isoformat()
+    return {
+        "provider": "mlb_stats_api", "sport": "baseball", "date": game_date,
+        "checked_at": checked_at, "source_url": url, "data": payload,
+        "normalized_observations": normalize_mlb_scoreboard(payload, game_date, checked_at),
+        "games_returned": sum(len(block.get("games", [])) for block in payload.get("dates", [])),
+    }
+
+
 def mlb_player_stats(person_id: int, season: int, group: str = "hitting", stats: str = "season") -> dict:
     """Fetch a player's MLB season stats or game log from the public MLB Stats API."""
     if group not in {"hitting", "pitching", "fielding"}:
