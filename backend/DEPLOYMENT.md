@@ -74,3 +74,15 @@ Attribution must be shown wherever weather is displayed: "Weather data by Open-M
 - Retractable roofs require a confirmed game-time `roof_status=open` or `roof_status=closed`. If unknown, weather is blocked from game-condition inputs rather than guessed.
 - The curated venue list is an initial set, not complete coverage. Add verified venues and aliases as coverage expands. Event-specific roof status is not yet automatically sourced; do not represent the optional query override as independently verified.
 - Retractable canopies (for example T-Mobile Park) are not treated as sealed domes; the metadata flags partial exposure separately.
+
+
+## Normalized sports observation store
+
+The backend now has a source-attributed `data_observations` table for normalized event, team, player, and venue metrics. It stores sport/league, event identity and start time, entity identity, metric name, numeric or text value, unit, source/provider, source record ID, observation timestamp, and context metadata (for example season, game sample, home/away, or competition).
+
+- `POST /api/data/observations/import` accepts up to 5,000 observations per batch and requires `X-Import-Key` matching the server-side `HISTORICAL_IMPORT_KEY`.
+- `GET /api/data/observations` supports filters for sport, entity type/ID, event key, metric and source.
+- Duplicate rows are skipped using sport + entity + metric + provider + source record ID + observation timestamp.
+- Values must be numeric or text; source and observed timestamp are retained so downstream models can audit freshness and provenance.
+
+This is a storage and ingestion foundation, not an automated feed yet. Provider adapters must map their source-specific responses into this normalized format before they can drive picks. Do not accept client-supplied data as trusted model truth without source validation, freshness checks and quality rules. The current import key is a shared server secret; never put it in the public frontend. Before production, add user-level access control for private picks and a dedicated ingestion service/secret rotation.
