@@ -333,6 +333,64 @@ def normalize_nhl_scoreboard(payload: dict, observed_at: str | None = None) -> l
     return rows
 
 
+
+def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_at: str | None = None) -> list[dict]:
+    """Normalize NCAA team or individual statistical leaderboard rows."""
+    if not re.fullmatch(r"(individual|team)/\d{1,3}", stat_path):
+        raise ValueError("NCAA stats require an individual or team category path.")
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    rows = payload if isinstance(payload, list) else None
+    if rows is None:
+        for key in ("data", "stats", "leaders", "results", "teams", "players"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list):
+                rows = candidate
+                break
+    if rows is None:
+        rows = []
+    entity_type = "player" if stat_path.startswith("individual/") else "team"
+    output = []
+    id_fields = ("playerId", "player_id", "teamId", "team_id", "schoolId", "school_id", "id")
+    name_fields = ("playerName", "player_name", "player", "teamName", "team_name", "school", "name")
+    excluded = set(id_fields) | set(name_fields) | {"rank", "rankDisplay", "jersey", "jerseyNumber", "conference", "logo", "url"}
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        entity_id = next((row.get(key) for key in id_fields if row.get(key) not in (None, "")), None)
+        entity_name = next((row.get(key) for key in name_fields if row.get(key) not in (None, "")), None)
+        if isinstance(entity_name, dict):
+            entity_name = entity_name.get("full") or entity_name.get("default") or str(entity_name)
+        entity_id = str(entity_id or entity_name or f"{stat_path}:{index}")
+        entity_name = str(entity_name or entity_id)
+        metrics = []
+        stat_name = row.get("statName") or row.get("stat_name") or row.get("category")
+        stat_value = row.get("statValue") if row.get("statValue") is not None else row.get("value")
+        if stat_name and stat_value not in (None, ""):
+            metrics.append((str(stat_name), stat_value))
+        else:
+            metrics.extend((key, value) for key, value in row.items() if key not in excluded and value not in (None, ""))
+        for metric, raw in metrics:
+            if isinstance(raw, (dict, list, bool)):
+                continue
+            try:
+                number = float(str(raw).replace(",", ""))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(number):
+                continue
+            metric_key = re.sub(r"[^a-z0-9_]+", "_", metric.lower()).strip("_")[:120]
+            if not metric_key:
+                continue
+            output.append({
+                "sport": "ncaab", "league": "NCAA Men's Division I", "event_key": "",
+                "event_start_at": None, "entity_type": entity_type, "entity_id": entity_id,
+                "entity_name": entity_name, "metric": metric_key, "value_number": number,
+                "value_text": None, "unit": "", "source": "ncaa_api",
+                "source_record_id": f"{season}:{stat_path}:{entity_id}:{metric_key}",
+                "observed_at": timestamp, "context": {"season": season, "stat_path": stat_path},
+            })
+    return output
+
 def normalize_nhl_leaders(payload: dict, resource: str, observed_at: str | None = None) -> list[dict]:
     """Normalize NHL skater or goalie leader tables into player-stat observations."""
     if resource not in {"skater_leaders", "goalie_leaders"}:
