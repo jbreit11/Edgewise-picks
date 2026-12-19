@@ -4284,3 +4284,61 @@ def test_player_prop_baseline_deduplicates_before_applying_game_limit():
     )
     assert response.status_code == 200
     assert response.json()["games_available"] == 2
+
+def test_nfl_position_defense_deduplicates_before_query_limit():
+    from app.models import DataObservation
+
+    base = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        # More duplicate snapshots than the endpoint's 30,000-row safety cap.
+        # The older unique game must still survive because deduplication runs first.
+        db.add_all(
+            DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id="duplicate-wr", entity_name="Duplicate WR",
+                metric="receiving_yards", value_number=40 + (index % 2),
+                unit="yards", source="nflverse",
+                source_record_id=f"position-duplicate-{index}",
+                event_key="nfl:position-latest",
+                observed_at=base + timedelta(days=10, seconds=index),
+                event_start_at=base + timedelta(days=10),
+                context={"stat_scope":"game", "game_date":"2026-10-11",
+                         "opponent_team_id":"DEF", "opponent_team":"Defense",
+                         "position":"WR"},
+            )
+            for index in range(30005)
+        )
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="older-wr", entity_name="Older WR",
+            metric="receiving_yards", value_number=100, unit="yards",
+            source="nflverse", source_record_id="position-older-unique",
+            event_key="nfl:position-older", observed_at=base,
+            event_start_at=base,
+            context={"stat_scope":"game", "game_date":"2026-10-01",
+                     "opponent_team_id":"DEF", "opponent_team":"Defense",
+                     "position":"WR"},
+        ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="target-player-cap", entity_name="Target",
+            metric="receiving_yards", value_number=50, unit="yards",
+            source="nflverse", source_record_id="position-target",
+            event_key="nfl:position-latest", observed_at=base,
+            event_start_at=base + timedelta(days=10),
+            context={"stat_scope":"game", "opponent_team_id":"DEF",
+                     "opponent_team":"Defense", "position":"FB"},
+        ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/target-player-cap/prop-baseline",
+        params={"sport":"nfl", "metric":"receiving_yards"},
+    )
+    assert response.status_code == 200
+    defense = next(row for row in response.json()["opponent_position_defense"]
+                   if row["team_id"] == "DEF")
+    wr = next(row for row in defense["positions"] if row["position"] == "WR")
+    assert wr["production_allowed"]["receiving_yards"]["games"] == 2
+    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 70
+
