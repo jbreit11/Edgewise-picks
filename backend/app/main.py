@@ -179,6 +179,8 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
         metric = row.metric.strip().lower()
         if not event_key or metric not in {"game_status", "home_score", "away_score"}:
             continue
+        if as_of is not None and as_utc(row.observed_at) >= as_utc(as_of):
+            continue
         key = (event_key, metric)
         if key not in latest or as_utc(row.observed_at) > as_utc(latest[key].observed_at):
             latest[key] = row
@@ -336,7 +338,10 @@ def get_team_ratings(
     if league:
         query = query.where(DataObservation.league == league)
     if as_of is not None:
-        query = query.where(DataObservation.event_start_at < as_utc(as_of))
+        query = query.where(
+            DataObservation.event_start_at < as_utc(as_of),
+            DataObservation.observed_at < as_utc(as_of),
+        )
     observations = db.execute(query.order_by(DataObservation.observed_at.desc()).limit(limit)).scalars().all()
     result = calculate_elo_ratings(observations, as_of=as_of)
     result.update({"sport": sport, "league": league, "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -369,7 +374,10 @@ def analyze_matchup(
     )
     if league:
         query = query.where(DataObservation.league == league)
-    query = query.where(DataObservation.event_start_at < as_utc(event_start_at))
+    query = query.where(
+        DataObservation.event_start_at < as_utc(event_start_at),
+        DataObservation.observed_at < as_utc(event_start_at),
+    )
     observations = db.execute(query.order_by(DataObservation.observed_at.desc()).limit(100000)).scalars().all()
     rating_data = calculate_elo_ratings(observations, as_of=event_start_at)
     by_id = {team["team_id"]: team for team in rating_data["teams"]}
