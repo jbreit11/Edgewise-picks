@@ -54,3 +54,12 @@ SportScore endpoints exposed by the API:
 SportScore documents fixtures, match details, team schedules, standings, top scorers, player profiles, basketball player leaders, team leaders, brackets and match trackers. Its free attribution tier requires a visible "Powered by SportScore" link on pages using its data and is subject to fair-use limits. The current adapter returns source attribution and retrieval time with every response. See https://sportscore.com/developers/ for current terms and schemas.
 
 The live scoreboard adapter now accepts baseball (MLB Stats API), soccer, basketball, cricket and tennis (SportScore). It does not imply that those feeds provide betting odds, complete player props, or every league worldwide.
+
+
+## Venue weather
+
+`GET /api/data/weather?latitude=42.27&longitude=-89.09&date=2026-12-21&event_hour=19`
+
+The endpoint uses Open-Meteo's no-key forecast API for dates from today through 16 days ahead, and its historical archive endpoint for past dates. It returns hourly temperature, apparent temperature, humidity, precipitation probability and amount, wind speed/gusts, weather code, venue timezone, and an optional event-hour slice. Coordinates must identify the actual venue; city-center or user-location weather should not be substituted for stadium conditions.
+
+Attribution must be shown wherever weather is displayed: "Weather data by Open-Meteo.com" with a link to https://open-meteo.com/. Important licensing distinction: Open-Meteo's public API is free for non-commercial use; a commercial app must obtain an appropriate commercial plan or permission. Its weather data is CC BY 4.0 and requires attribution. Confirm current terms before a commercial launch. Forecasts are not guarantees, and archived observations are not the forecast that was available before a historical game.
