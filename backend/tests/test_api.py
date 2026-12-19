@@ -3069,4 +3069,4 @@ def test_nhl_boxscore_refresh_persists_game_player_stats(monkeypatch):
         "sport": "nhl", "event_key": "nhl:2026020999", "entity_type": "player",
     })
     assert saved.status_code == 200
-    assert saved.json()["count"] >= 3
+    assert len(saved.json()) >= 3
