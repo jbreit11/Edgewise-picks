@@ -392,3 +392,36 @@ def test_straight_backtest_groups_both_even_money_price_formats(monkeypatch):
     assert response.status_code == 200
     bands = {item["odds_band"]: item for item in response.json()["odds_band_breakdown"]}
     assert bands["Even money (-100 / +100)"]["bets_tested"] == 2
+
+
+def test_straight_backtest_returns_comparison_breakdowns(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"group-a","sport":"Basketball","league":"NBA","event_start_at":"2024-05-01T18:00:00Z","market_type":"spread","market_name":"Point Spread","selection":"Home -3.5","line_value":-3.5,"odds_american":-110,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"group-b","sport":"Basketball","league":"NBA","event_start_at":"2024-05-01T19:00:00Z","market_type":"total","market_name":"Game Total","selection":"Over 210.5","line_value":210.5,"odds_american":100,"result":"loss","bookmaker":"Book B","is_closing_line":True},
+        {"event_key":"group-c","sport":"Hockey","league":"NHL","event_start_at":"2024-05-01T20:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Home","odds_american":150,"result":"win","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post(
+        "/api/backtest/markets/import",
+        json={"outcomes": rows},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert imported.status_code == 201
+    response = client.get(
+        "/api/backtest/straight-bets",
+        params={"start_date": "2024-05-01", "end_date": "2024-05-01", "stake": 10},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert {item["name"]: item["bets_tested"] for item in data["sport_breakdown"]} == {
+        "Basketball": 2, "Hockey": 1
+    }
+    assert {item["name"]: item["bets_tested"] for item in data["league_breakdown"]} == {
+        "NBA": 2, "NHL": 1
+    }
+    assert {item["name"]: item["bets_tested"] for item in data["market_breakdown"]} == {
+        "spread": 1, "total": 1, "moneyline": 1
+    }
+    assert {item["name"]: item["bets_tested"] for item in data["bookmaker_breakdown"]} == {
+        "Book A": 2, "Book B": 1
+    }
