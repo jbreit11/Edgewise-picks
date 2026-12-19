@@ -1521,7 +1521,7 @@ def test_nfl_snap_count_refresh_maps_pfr_ids_to_gsis_and_attaches_game_context(m
         DataObservation.metric == "snap_pct",
     ).first()
     assert snap is not None
-    assert snap.value_number == pytest.approx(0.91)
+    assert snap.value_number == pytest.approx(91.0)
     assert snap.context["pfr_player_id"] == "pfr-123"
     assert snap.context["opponent_team"] == "CHI"
     assert snap.context["home_away"] == "away"
@@ -1537,7 +1537,7 @@ def test_nfl_snap_counts_normalize_player_workload_metrics():
         "defense_snaps": "0", "defense_pct": "0.00", "st_snaps": "4", "st_pct": "0.08",
     }], observed_at="2026-12-20T04:00:00+00:00")
     metrics = {row["metric"]: row for row in rows}
-    assert metrics["snap_pct"]["value_number"] == pytest.approx(0.91)
+    assert metrics["snap_pct"]["value_number"] == pytest.approx(91.0)
     assert metrics["snap_pct"]["unit"] == "percent"
     assert metrics["offense_snaps"]["value_number"] == 58
     assert metrics["special_teams_snaps"]["value_number"] == 4
