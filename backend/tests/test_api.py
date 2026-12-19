@@ -2380,3 +2380,60 @@ def test_league_edge_scan_rejects_player_filter_for_non_prop_market():
         "market_type": "moneyline", "player_query": "Jordan",
     })
     assert response.status_code == 422
+
+
+def test_nhl_player_landing_normalizer_preserves_player_and_stat_paths():
+    payload = {
+        "playerId": 8478402,
+        "firstName": {"default": "Connor"},
+        "lastName": {"default": "McDavid"},
+        "currentTeamAbbrev": "EDM",
+        "position": "C",
+        "featuredStats": {
+            "regularSeason": {
+                "subSeason": {"gamesPlayed": 70, "goals": 31, "assists": 65, "points": 96},
+                "career": {"gamesPlayed": 700, "goals": 350},
+            }
+        },
+        "height": "6'1",
+        "weight": 194,
+    }
+    rows = data_sources.normalize_nhl_player_landing(
+        payload, 8478402, observed_at="2026-12-19T12:00:00+00:00"
+    )
+    by_metric = {row["metric"]: row for row in rows}
+    assert by_metric["featuredstats_regularseason_subseason_points"]["value_number"] == 96
+    assert by_metric["featuredstats_regularseason_career_goals"]["value_number"] == 350
+    assert by_metric["featuredstats_regularseason_subseason_points"]["entity_name"] == "Connor McDavid"
+    assert by_metric["featuredstats_regularseason_subseason_points"]["context"]["team"] == "EDM"
+    assert all("height" not in row["metric"] for row in rows)
+
+
+def test_nhl_player_refresh_stores_normalized_player_stats(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    payload = {
+        "playerId": 8478402,
+        "firstName": {"default": "Connor"},
+        "lastName": {"default": "McDavid"},
+        "currentTeamAbbrev": "EDM",
+        "featuredStats": {"regularSeason": {"subSeason": {"goals": 31, "points": 96}}},
+    }
+    monkeypatch.setattr(
+        main_module, "nhl_data",
+        lambda resource, date_value=None, game_id=None, team=None, player_id=None: {
+            "provider": "nhl_web_api", "resource": resource, "data": payload,
+            "checked_at": "2026-12-19T12:00:00+00:00", "source_url": "https://example.test",
+        },
+    )
+    response = client.post(
+        "/api/data/pro/nhl/player/refresh?player_id=8478402",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 2
+    saved = client.get(
+        "/api/data/players", params={"q": "McDavid", "sport": "nhl"}
+    )
+    assert saved.status_code == 200
+    assert saved.json()["players_found"] == 1
+    assert saved.json()["players"][0]["player_name"] == "Connor McDavid"
