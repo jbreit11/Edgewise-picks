@@ -186,3 +186,73 @@ def test_parlay_settlement_waits_for_first_game_and_prevents_duplicate():
     assert settled.json()["result"] == "win"
     duplicate = client.post(f"/api/parlays/moneyline/{parlay_id}/settle", json={"result": "loss"})
     assert duplicate.status_code == 409
+
+
+def test_historical_import_requires_configured_secret(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    payload = {"outcomes": [{
+        "event_key": "historic-1",
+        "sport": "Basketball",
+        "league": "Test League",
+        "event_start_at": "2024-01-01T18:00:00Z",
+        "selection": "Favorite A",
+        "odds_american": -200,
+        "result": "win",
+        "bookmaker": "TestBook",
+        "is_closing_line": True,
+    }]}
+    denied = client.post("/api/backtest/historical/import", json=payload)
+    assert denied.status_code == 401
+    accepted = client.post(
+        "/api/backtest/historical/import",
+        json=payload,
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert accepted.status_code == 201
+    assert accepted.json()["imported"] == 1
+
+
+def test_historical_favorites_parlay_backtest_calculates_win_rate_and_roi(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    outcomes = []
+    for event, odds, result in [
+        ("game-a", -200, "win"),
+        ("game-b", -150, "win"),
+        ("game-c", -300, "loss"),
+    ]:
+        outcomes.append({
+            "event_key": event,
+            "sport": "Basketball",
+            "league": "Test League",
+            "event_start_at": "2024-01-01T18:00:00Z",
+            "selection": event + " favorite",
+            "odds_american": odds,
+            "result": result,
+            "bookmaker": "TestBook",
+            "is_closing_line": True,
+        })
+    imported = client.post(
+        "/api/backtest/historical/import",
+        json={"outcomes": outcomes},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert imported.status_code == 201
+    response = client.get(
+        "/api/backtest/moneyline-parlays",
+        params={
+            "category": "favorites",
+            "legs": 2,
+            "start_date": "2024-01-01",
+            "end_date": "2024-01-01",
+            "sport": "Basketball",
+            "stake": 10,
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["combinations_tested"] == 3
+    assert data["wins"] == 1
+    assert data["losses"] == 2
+    assert data["win_rate_percent"] == 33.33
+    assert data["total_staked"] == 30
+    assert data["net_profit"] < 0
