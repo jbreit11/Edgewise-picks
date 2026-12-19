@@ -137,6 +137,7 @@ class BacktestSummary(BaseModel):
     total_staked: float
     net_profit: float
     roi_percent: float
+    odds_band_breakdown: list[OddsBandSummary]
     data_note: str
 
 
@@ -167,6 +168,17 @@ class HistoricalMarketOutcomeCreate(BaseModel):
 
 class HistoricalMarketImport(BaseModel):
     outcomes: list[HistoricalMarketOutcomeCreate] = Field(min_length=1, max_length=5000)
+
+
+class OddsBandSummary(BaseModel):
+    odds_band: str
+    bets_tested: int
+    wins: int
+    losses: int
+    pushes: int
+    win_rate_percent: float
+    net_profit: float
+    roi_percent: float
 
 
 class StraightBacktestSummary(BaseModel):
