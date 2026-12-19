@@ -1616,7 +1616,9 @@ def test_matchup_analysis_compares_elo_to_no_vig_prices_only_with_history():
     })
     assert response.status_code == 200
     result = response.json()
-    assert result["eligible_for_pick_ranking"] is True
+    assert result["eligible_for_pick_ranking"] is False
+    assert result["research_ready"] is True
+    assert "probabilities_not_yet_calibrated" in result["ranking_blockers"]
     assert result["market"]["overround_percent"] > 0
     assert result["home_team"]["model_win_probability_percent"] > 50
     assert result["estimated_edge_percentage_points"] is not None
@@ -2134,7 +2136,9 @@ def test_soccer_matchup_uses_three_way_probabilities_and_requires_draw_price():
     result = with_draw_price.json()
     assert result["market"]["draw_no_vig_probability_percent"] is not None
     assert result["estimated_edge_percentage_points"]["draw_percentage_points"] is not None
-    assert result["eligible_for_pick_ranking"] is True
+    assert result["eligible_for_pick_ranking"] is False
+    assert result["research_ready"] is True
+    assert "no_untouched_model_holdout_validation" in result["ranking_blockers"]
 
 
 def test_league_specific_elo_ratings_accept_international_soccer():
