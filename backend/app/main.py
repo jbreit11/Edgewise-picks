@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 from itertools import combinations
 import secrets
+import re
 import math
 import time
 import os
@@ -1612,13 +1613,17 @@ def settle_market_history(
     observations = db.execute(
         select(DataObservation).where(
             DataObservation.event_key.in_(event_keys),
-            DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
         ).order_by(DataObservation.observed_at.desc())
     ).scalars().all()
     event_parts = {}
+    event_player_stats = {}
     for observation in observations:
-        parts = event_parts.setdefault(observation.event_key, {})
-        parts.setdefault(observation.metric, observation)
+        if observation.entity_type == "player":
+            event_player_stats.setdefault(observation.event_key, []).append(observation)
+            continue
+        if observation.metric in {"game_status", "home_score", "away_score"}:
+            parts = event_parts.setdefault(observation.event_key, {})
+            parts.setdefault(observation.metric, observation)
 
     final_states = {"final", "off", "completed", "complete", "game over", "finished"}
     outcomes_created = skipped_unsettled = skipped_without_scores = 0
@@ -1631,10 +1636,7 @@ def settle_market_history(
         if not status_row or (status_row.value_text or "").strip().lower() not in final_states:
             skipped_unsettled += 1
             continue
-        if not home or not away or home.value_number is None or away.value_number is None:
-            skipped_without_scores += 1
-            continue
-
+        has_team_scores = bool(home and away and home.value_number is not None and away.value_number is not None)
         event_quotes = [q for q in quotes if q.event_key == event_key]
         latest_quotes = {}
         for quote in event_quotes:
@@ -1649,6 +1651,87 @@ def settle_market_history(
             market = quote.market_type
             selection = (quote.selection or "").strip()
             selection_key = selection.casefold()
+            if market == "player_prop":
+                # Settle only against an event-linked, explicitly game-scoped player stat.
+                # Season averages, career totals, and leaderboard rows are never valid substitutes.
+                if quote.line_value is None:
+                    continue
+                direction_match = re.search(r"\\b(over|under)\\b", selection, re.IGNORECASE)
+                if not direction_match:
+                    continue
+                market_label = (quote.market_name or "").casefold()
+                metric_aliases = {
+                    "points": {"points", "player_points", "points_scored"},
+                    "rebounds": {"rebounds", "player_rebounds", "total_rebounds"},
+                    "assists": {"assists", "player_assists"},
+                    "three_pointers_made": {"three_pointers_made", "threes_made", "three_pointers", "3pm"},
+                    "steals": {"steals", "player_steals"},
+                    "blocks": {"blocks", "player_blocks"},
+                    "strikeouts": {"strikeouts", "pitcher_strikeouts", "ks"},
+                    "hits": {"hits", "player_hits"},
+                    "total_bases": {"total_bases", "tb"},
+                    "goals": {"goals", "player_goals"},
+                    "shots": {"shots", "shots_on_goal", "sog"},
+                    "saves": {"saves", "goalie_saves"},
+                }
+                market_metric = None
+                label_aliases = {
+                    "points": ("point",), "rebounds": ("rebound",), "assists": ("assist",),
+                    "three_pointers_made": ("3-pointer", "three pointer", "threes made", "3pm"),
+                    "steals": ("steal",), "blocks": ("block",), "strikeouts": ("strikeout",),
+                    "hits": ("hit",), "total_bases": ("total base",), "goals": ("goal",),
+                    "shots": ("shot",), "saves": ("save",),
+                }
+                for candidate, labels in label_aliases.items():
+                    if any(label in market_label for label in labels):
+                        market_metric = candidate
+                        break
+                if market_metric is None:
+                    continue
+                eligible_stats = []
+                for stat in event_player_stats.get(event_key, []):
+                    context = stat.context or {}
+                    stat_scope = str(context.get("stat_scope") or "").casefold()
+                    if not (context.get("game_stat") is True or stat_scope in {"game", "single_game", "box_score", "game_log"}):
+                        continue
+                    stat_metric = (stat.metric or "").strip().casefold()
+                    if stat_metric not in metric_aliases[market_metric] or stat.value_number is None:
+                        continue
+                    if as_utc(stat.observed_at) < as_utc(quote.event_start_at):
+                        continue
+                    player_name = (stat.entity_name or "").strip()
+                    if not player_name or not re.search(r"(?<![a-z0-9])" + re.escape(player_name) + r"(?![a-z0-9])", selection, re.IGNORECASE):
+                        continue
+                    eligible_stats.append(stat)
+                # Ambiguous/missing player identity or stat means no settlement, never a guessed result.
+                if len(eligible_stats) != 1:
+                    continue
+                actual = eligible_stats[0].value_number
+                direction = direction_match.group(1).casefold()
+                margin = actual - quote.line_value
+                result = "push" if margin == 0 else "win" if ((direction == "over" and margin > 0) or (direction == "under" and margin < 0)) else "loss"
+                duplicate = db.execute(select(HistoricalMarketOutcome.id).where(
+                    HistoricalMarketOutcome.event_key == quote.event_key,
+                    HistoricalMarketOutcome.market_type == quote.market_type,
+                    HistoricalMarketOutcome.market_name == quote.market_name,
+                    HistoricalMarketOutcome.selection == quote.selection,
+                    HistoricalMarketOutcome.line_value == quote.line_value,
+                    HistoricalMarketOutcome.bookmaker == quote.bookmaker,
+                    HistoricalMarketOutcome.price_basis == "latest_pre_event_snapshot",
+                ).limit(1)).first()
+                if not duplicate:
+                    db.add(HistoricalMarketOutcome(
+                        event_key=quote.event_key, sport=quote.sport, league=quote.league or "",
+                        event_start_at=quote.event_start_at, market_type=quote.market_type,
+                        market_name=quote.market_name, selection=quote.selection,
+                        line_value=quote.line_value, odds_american=quote.odds_american,
+                        result=result, bookmaker=quote.bookmaker, is_closing_line=False,
+                        price_basis="latest_pre_event_snapshot",
+                    ))
+                    outcomes_created += 1
+                continue
+            if not has_team_scores:
+                continue
             home_keys = {str(home.entity_id).casefold(), str(home.entity_name).casefold()}
             away_keys = {str(away.entity_id).casefold(), str(away.entity_name).casefold()}
             home_keys.update({str((home.context or {}).get("team_abbreviation") or "").casefold()})
@@ -1725,9 +1808,10 @@ def settle_market_history(
     db.commit()
     return {
         "events_checked": len(processed_events), "outcomes_created": outcomes_created,
-        "skipped_unsettled": skipped_unsettled, "skipped_without_scores": skipped_without_scores,
+        "skipped_unsettled": skipped_unsettled, "skipped_without_scores": sum(1 for event_key in processed_events if not (event_parts.get(event_key, {}).get("home_score") and event_parts.get(event_key, {}).get("away_score"))),
+        "player_props_settled_from_game_stats": sum(1 for row in db.execute(select(HistoricalMarketOutcome).where(HistoricalMarketOutcome.price_basis == "latest_pre_event_snapshot", HistoricalMarketOutcome.market_type == "player_prop")).scalars().all()),
         "price_basis": "latest_pre_event_snapshot",
-        "note": "These are the latest stored prices observed before event start, not verified sportsbook closing lines. Player props are skipped because player final-stat feeds are not yet connected. Exact-closing-line reports remain separate.",
+        "note": "These are the latest stored prices observed before event start, not verified sportsbook closing lines. Player props settle only when a unique player match and an explicitly game-scoped final stat are present; season averages and ambiguous matches are skipped. Exact-closing-line reports remain separate.",
     }
 
 
