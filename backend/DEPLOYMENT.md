@@ -146,9 +146,11 @@ The current development priority is NFL, NCAA men's Division I basketball (NCAAB
 - Current-season schedule: `GET /api/data/pro/ncaab/schedule?season=2026` (uses the upstream schedule-alt route; the older monthly schedule endpoint is limited to 2025 and earlier).
 - AP rankings: `GET /api/data/pro/ncaab/rankings`.
 - Game boxscore / play-by-play / team stats: `GET /api/data/pro/ncaab/boxscore?game_id=GAME_ID`, `play_by_play`, or `team_stats`.
-- Stat-category data: `GET /api/data/pro/ncaab/stats?season=2026&stat_path=individual/20` or `team/28`.
+- Stat-category discovery: `GET /api/data/pro/ncaab/stat_categories` lists NCAA's available individual/team stat categories.
+- Stat data: `GET /api/data/pro/ncaab/stats?season=2026&stat_path=individual/20` or `team/28`; current season uses the upstream `current` period alias.
+- Protected NCAAB stat ingestion: `POST /api/data/pro/ncaab/stats/refresh?season=2026&stat_path=team/28` (or `individual/20`) with `X-Import-Key`.
 - School directory: `GET /api/data/pro/ncaab/schools`.
-- This is an unofficial community wrapper around NCAA.com pages. Its public instance is limited to 3 requests per second per IP; responses are currently fetched on demand and not yet normalized into the prediction observation store.
+- This is an unofficial community wrapper around NCAA.com pages. Its current OpenAPI documents a 5-requests-per-second public limit per IP (the README may be older); responses are currently fetched on demand and not yet normalized into the prediction observation store.
 
 ### NHL — NHL public web endpoints
 - Scores: `GET /api/data/pro/nhl/score?date=2026-12-19`.
@@ -159,6 +161,7 @@ The current development priority is NFL, NCAA men's Division I basketball (NCAAB
 - Game boxscore, play-by-play and landing data: use `boxscore`, `play_by_play`, or `landing` with `game_id`.
 - Player profile: use `player` with `player_id`.
 - Protected scoreboard refresh: `POST /api/data/pro/nhl/score/refresh?date=2026-12-19` with `X-Import-Key`; normalized event status and home/away scores are stored.
+- Protected season leader refreshes: `POST /api/data/pro/nhl/skater_leaders/refresh` and `POST /api/data/pro/nhl/goalie_leaders/refresh`; normalized player stat leader rows are stored.
 - The NHL web endpoints are publicly reachable but undocumented and not a contractual commercial feed. Their stability and reuse terms must be verified before monetization.
 
 These routes provide source access and initial normalized storage, not finished predictions. The next work is to ingest NCAAB game results into the common observation schema, schedule safe refreshes, build feature sets from historical results, and connect those features to the pick engine. Live sportsbook odds, verified player prop markets, injury/news coverage, and a validated prediction model remain separate work.
@@ -168,7 +171,7 @@ These routes provide source access and initial normalized storage, not finished 
 
 - Protected NCAAB scoreboard refresh: `POST /api/data/pro/ncaab/scoreboard/refresh?date=YYYY-MM-DD` with `X-Import-Key`. It stores event status and home/away scores in the shared observation table.
 - NHL scoreboard refresh stores game status and home/away scores. NFL schedule, injury, depth-chart, roster and weekly player-stat refreshes use the same normalized observation store.
-- GitHub Actions workflow `.github/workflows/refresh-priority-sports.yml` is configured for NHL score refreshes every 10 minutes, NCAAB scoreboards every 20 minutes, and NFL data once daily. It requires repository secrets `EDGEWISE_API_URL` and `HISTORICAL_IMPORT_KEY`; without them it intentionally skips collection. This workflow does not itself provide backend hosting.
+- GitHub Actions workflow `.github/workflows/refresh-priority-sports.yml` is configured for NHL score refreshes every 10 minutes, NCAAB scoreboards every 20 minutes, NHL player leader refreshes once daily, and NFL data once daily. It requires repository secrets `EDGEWISE_API_URL` and `HISTORICAL_IMPORT_KEY`; without them it intentionally skips collection. This workflow does not itself provide backend hosting.
 - `GET /api/analysis/team-ratings?sport=nfl|ncaab|nhl` calculates transparent Elo ratings from completed games already stored. It only uses events with final statuses and both team scores.
 - `GET /api/analysis/matchup?sport=...&home_team_id=...&away_team_id=...&home_odds_american=...&away_odds_american=...` returns exploratory Elo probabilities, de-vigged market probabilities and percentage-point differences. It requires at least five completed games per team by default before marking a matchup eligible for further pick ranking.
 - These Elo outputs are a first research baseline, not a validated betting model or an automatic bet recommendation. Calibration, season resets, opponent strength adjustments, venue-specific effects, player availability, market movement, and walk-forward testing still need implementation.
