@@ -1364,6 +1364,7 @@ def get_player_prop_baseline(
         "nhl": ["toi", "timeonice", "time_on_ice", "shifts"],
     }.get(sport.strip().lower(), [])
     workload = None
+    workload_by_metric = {}
     event_keys = [row.event_key for row in games if row.event_key]
     if workload_candidates and event_keys:
         workload_rows = db.execute(
@@ -1479,7 +1480,9 @@ def get_player_prop_baseline(
             paired_games = [
                 (row, float(row.value_number), opportunity_values[row.event_key])
                 for row in games
-                if row.event_key in opportunity_values and row.value_number is not None
+                if row.event_key in opportunity_values
+                and row.value_number is not None
+                and opportunity_values[row.event_key] > 0
             ]
             if len(paired_games) >= 8:
                 efficiency_weights = [0.85 ** index for index in range(len(paired_games))]
