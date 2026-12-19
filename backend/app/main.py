@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
 from .data_sources import PROVIDERS, ProviderError, event_weather, scoreboard, sportscore_data
 from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
+from .venues import annotate_roof_status, find_venue
 from .schemas import (
     BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
     SettleRequest, STAKE_BY_TIER, OddsSnapshotCreate, OddsSnapshotRead, ClosingLineValueSummary,
@@ -98,6 +99,16 @@ def get_free_scoreboard(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/data/venues/{venue_name}")
+def get_venue_metadata(
+    venue_name: str = Path(min_length=2, max_length=120),
+    roof_status: str | None = Query(default=None, pattern="^(open|closed)$"),
+):
+    """Resolve known stadium roof/enclosure facts; never guess retractable roof position."""
+    venue = find_venue(venue_name)
+    return annotate_roof_status(venue, roof_status)
 
 
 @app.get("/api/data/weather")
