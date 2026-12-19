@@ -1019,8 +1019,11 @@ def get_odds_movement(
         query = query.where(MarketOddsSnapshot.event_key == event_key)
     if bookmaker:
         query = query.where(MarketOddsSnapshot.bookmaker == bookmaker)
+    # Do not cap raw snapshots before grouping: a busy feed can otherwise
+    # evict the opening quote while retaining the latest quote, corrupting
+    # the measured movement for an otherwise valid market.
     rows = db.execute(
-        query.order_by(MarketOddsSnapshot.observed_at.desc()).limit(5000)
+        query.order_by(MarketOddsSnapshot.observed_at.desc())
     ).scalars().all()
     groups = {}
     for row in rows:
