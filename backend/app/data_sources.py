@@ -351,7 +351,7 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
     entity_type = "player" if stat_path.startswith("individual/") else "team"
     output = []
     id_fields = ("playerId", "player_id", "teamId", "team_id", "schoolId", "school_id", "id")
-    name_fields = ("playerName", "player_name", "player", "teamName", "team_name", "school", "name")
+    name_fields = ("playerName", "player_name", "player", "teamName", "team_name", "team", "school", "name")
     excluded = set(id_fields) | set(name_fields) | {"rank", "rankDisplay", "jersey", "jerseyNumber", "conference", "logo", "url"}
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
