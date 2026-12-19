@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import MoneylineParlays from './MoneylineParlays';
 import BacktestDashboard from './BacktestDashboard';
+import BackupTools from './BackupTools';
 type Tier='Lean'|'Strong'|'Elite';
 type Pick={id:string,event:string,sport:string,market:string,selection:string,odds:string,lineValue:string,tier:Tier,stake:number,status:'Pending'|'Win'|'Loss'|'Push',createdAt:string,startsAt:string};
 const stakes:Record<Tier,number>={Lean:10,Strong:20,Elite:30};
@@ -32,7 +33,7 @@ export default function App(){
  return <main className="shell"><header><div><div className="eyebrow">SPORTS ANALYTICS & TRACKING</div><h1>EDGEWISE <span>PICKS</span></h1><p className="muted">Make the pick. Record the line. Measure the results.</p></div><div className="bankroll"><label>Bankroll ($)</label><input aria-label="Bankroll" type="number" min="0" value={bankroll} onChange={e=>setBankroll(Math.max(0,Number(e.target.value)))}/></div></header>
  <nav>{(['Overview','Picks','Parlays','Performance','Backtest'] as const).map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav>
  <section className="tiers"><div><small>LEAN</small><b>$10</b></div><div><small>STRONG</small><b>$20</b></div><div><small>ELITE</small><b>$30</b></div><p>Fixed starting stakes per pick</p></section>
- {tab==='Overview'&&<><section className="stats"><article><small>RECORDED PICKS</small><strong>{realPicks.length}</strong></article><article><small>WIN RATE</small><strong>{realSettled.length?winRate.toFixed(1)+'%':'—'}</strong></article><article><small>NET RESULT</small><strong className={net>=0?'positive':'negative'}>{realSettled.length?(net>=0?'+':'')+'$'+net.toFixed(2):'—'}</strong></article></section><section className="panel"><h2>Add a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><h2>Latest picks</h2><PickList rows={rows.slice(0,5)} settle={settle} now={clock}/></section></>}
+ {tab==='Overview'&&<><section className="stats"><article><small>RECORDED PICKS</small><strong>{realPicks.length}</strong></article><article><small>WIN RATE</small><strong>{realSettled.length?winRate.toFixed(1)+'%':'—'}</strong></article><article><small>NET RESULT</small><strong className={net>=0?'positive':'negative'}>{realSettled.length?(net>=0?'+':'')+'$'+net.toFixed(2):'—'}</strong></article></section><section className="panel"><h2>Add a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><h2>Latest picks</h2><PickList rows={rows.slice(0,5)} settle={settle} now={clock}/></section><BackupTools/></>}
  {tab==='Picks'&&<><section className="panel"><h2>Record a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><div className="panelhead"><h2>Pick ledger</h2><button type="button" onClick={exportPicks}>Export CSV</button></div><PickList rows={rows} settle={settle} now={clock}/></section></>}
  {tab==='Parlays'&&<MoneylineParlays/>}
  {tab==='Backtest'&&<BacktestDashboard/>}
