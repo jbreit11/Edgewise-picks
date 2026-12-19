@@ -1555,6 +1555,7 @@ def get_player_prop_baseline(
         # (defense, position, metric, event, player) -> latest observation
         latest_player_values = {}
         defense_position_names = {}
+        position_game_timestamps = {}
         for player_row in player_rows:
             ctx = player_row.context or {}
             defense_id = str(ctx.get("opponent_team_id") or "")
@@ -1566,6 +1567,26 @@ def get_player_prop_baseline(
             game_key = str(player_row.event_key or "")
             if not game_key:
                 continue
+            # Event identifiers are not guaranteed to sort chronologically (feeds
+            # can use opaque IDs or backfill games). Prefer the actual game start,
+            # then the schedule date, and only fall back to observation time.
+            game_timestamp = player_row.event_start_at
+            if game_timestamp is None:
+                raw_game_date = ctx.get("game_date") or ctx.get("game_date_utc")
+                if raw_game_date:
+                    try:
+                        game_timestamp = datetime.fromisoformat(str(raw_game_date).replace("Z", "+00:00"))
+                    except ValueError:
+                        try:
+                            game_timestamp = datetime.combine(
+                                date.fromisoformat(str(raw_game_date)[:10]),
+                                datetime.min.time(), tzinfo=timezone.utc,
+                            )
+                        except ValueError:
+                            game_timestamp = None
+            if game_timestamp is None:
+                game_timestamp = player_row.observed_at
+            position_game_timestamps.setdefault(game_key, as_utc(game_timestamp).timestamp())
             key = (defense_id, position, player_row.metric, game_key, str(player_row.entity_id))
             latest_player_values.setdefault(key, float(player_row.value_number))
             defense_position_names[defense_id] = ctx.get("opponent_team") or defense_id
@@ -1583,7 +1604,11 @@ def get_player_prop_baseline(
                     continue
                 summaries = {}
                 for metric_name, by_game in metric_games.items():
-                    ordered_games = sorted(by_game.items(), key=lambda item: item[0], reverse=True)
+                    ordered_games = sorted(
+                        by_game.items(),
+                        key=lambda item: (position_game_timestamps.get(item[0], float("-inf")), item[0]),
+                        reverse=True,
+                    )
                     sample = [value for _, value in ordered_games]
                     summaries[metric_name] = {
                         "games": len(sample),
