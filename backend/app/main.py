@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_player_landing, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MarketOddsSnapshot, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -1299,8 +1299,12 @@ def refresh_priority_sports_data(
                 observations = normalize_nhl_scoreboard(result["data"], result["checked_at"])
             elif resource in {"skater_leaders", "goalie_leaders"}:
                 observations = normalize_nhl_leaders(result["data"], resource, result["checked_at"])
+            elif resource == "player":
+                if not player_id:
+                    raise ValueError("NHL player refresh requires player_id.")
+                observations = normalize_nhl_player_landing(result["data"], player_id, result["checked_at"])
             else:
-                raise ValueError("NHL refresh currently supports score, skater_leaders and goalie_leaders.")
+                raise ValueError("NHL refresh currently supports score, player, skater_leaders and goalie_leaders.")
         inserted, skipped = persist_observations(db, observations)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
