@@ -3107,10 +3107,30 @@ def test_nhl_bulk_boxscore_refresh_only_fetches_live_or_final_games(monkeypatch)
         }
 
     monkeypatch.setattr(main_module, "nhl_data", fake_nhl_data)
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
+        "provider": "espn_public_data", "source_url": "https://example.test/espn/nhl",
+        "checked_at": "2026-12-20T02:00:00+00:00",
+        "data": {"events": [{
+            "id": "401999999",
+            "competitions": [{"competitors": [
+                {"homeAway": "away", "team": {"abbreviation": "EDM", "displayName": "Edmonton Oilers"}},
+                {"homeAway": "home", "team": {"abbreviation": "CHI", "displayName": "Chicago Blackhawks"}},
+            ]}],
+        }]},
+    })
     response = client.post(
         "/api/data/pro/nhl/boxscores/refresh?date=2026-12-19",
         headers={"X-Import-Key": "test-secret"},
     )
     assert response.status_code == 200
     assert calls == [("score", None), ("boxscore", 2026020999)]
-    assert response.json()["observations_inserted"] >= 6
+    assert response.json()["observations_inserted"] >= 9
+    db = TestingSessionLocal()
+    aliased = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:hockey:NHL:401999999",
+        DataObservation.entity_id == "8478402",
+        DataObservation.metric == "points",
+    ).first()
+    assert aliased is not None
+    assert aliased.context["stat_scope"] == "game"
+    db.close()
