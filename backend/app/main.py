@@ -1,13 +1,15 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from itertools import combinations
+import secrets
 import os
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .models import MoneylineParlay, MoneylineParlayLeg, Pick
+from .models import HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick
 from .schemas import (
-    MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead,
+    BacktestSummary, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead,
     SettleRequest, STAKE_BY_TIER,
 )
 
@@ -160,3 +162,121 @@ def settle_moneyline_parlay(
     db.commit()
     db.refresh(parlay)
     return parlay
+
+
+
+@app.post("/api/backtest/historical/import", status_code=status.HTTP_201_CREATED)
+def import_historical_moneyline(
+    payload: HistoricalMoneylineImport,
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Historical data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid historical import key is required.")
+    records = [
+        HistoricalMoneylineOutcome(
+            event_key=row.event_key.strip(),
+            sport=row.sport.strip(),
+            league=row.league.strip(),
+            event_start_at=row.event_start_at,
+            selection=row.selection.strip(),
+            odds_american=row.odds_american,
+            result=row.result,
+            bookmaker=row.bookmaker.strip(),
+            is_closing_line=row.is_closing_line,
+        )
+        for row in payload.outcomes
+    ]
+    db.add_all(records)
+    db.commit()
+    return {"imported": len(records)}
+
+
+@app.get("/api/backtest/moneyline-parlays", response_model=BacktestSummary)
+def backtest_moneyline_parlays(
+    category: str = Query(pattern="^(favorites|underdogs)$"),
+    legs: int = Query(ge=1, le=10),
+    start_date: date,
+    end_date: date,
+    sport: str | None = None,
+    stake: float = Query(default=10.0, gt=0, le=100000),
+    db: Session = Depends(get_db),
+):
+    if category == "underdogs" and legs > 3:
+        raise HTTPException(status_code=400, detail="Underdog parlays are limited to 3 legs.")
+    if end_date < start_date:
+        raise HTTPException(status_code=400, detail="End date must be on or after start date.")
+    statement = select(HistoricalMoneylineOutcome).where(
+        HistoricalMoneylineOutcome.is_closing_line.is_(True),
+        HistoricalMoneylineOutcome.event_start_at >= datetime.combine(start_date, datetime.min.time()).replace(tzinfo=timezone.utc),
+        HistoricalMoneylineOutcome.event_start_at < datetime.combine(end_date.fromordinal(end_date.toordinal() + 1), datetime.min.time()).replace(tzinfo=timezone.utc),
+    )
+    if sport:
+        statement = statement.where(HistoricalMoneylineOutcome.sport == sport)
+    rows = list(db.scalars(statement.order_by(HistoricalMoneylineOutcome.event_start_at, HistoricalMoneylineOutcome.event_key)).all())
+    grouped = {}
+    for row in rows:
+        if category == "favorites" and row.odds_american >= 0:
+            continue
+        if category == "underdogs" and row.odds_american <= 0:
+            continue
+        grouped.setdefault(row.event_start_at.date(), []).append(row)
+
+    tested = wins = losses = pushes = 0
+    total_staked = net_profit = 0.0
+    truncated = False
+    max_combinations = 50000
+    for event_day in sorted(grouped):
+        candidates = grouped[event_day]
+        for combo_rows in combinations(candidates, legs):
+            if len({row.event_key for row in combo_rows}) != legs:
+                continue
+            if tested >= max_combinations:
+                truncated = True
+                break
+            tested += 1
+            total_staked += stake
+            if any(row.result == "loss" for row in combo_rows):
+                losses += 1
+                net_profit -= stake
+                continue
+            winning_legs = [row for row in combo_rows if row.result == "win"]
+            if not winning_legs:
+                pushes += 1
+                continue
+            decimal_total = 1.0
+            for row in winning_legs:
+                decimal_total *= decimal_odds(row.odds_american)
+            combined = combined_american_odds(winning_legs)
+            profit = stake * (combined / 100 if combined > 0 else 100 / abs(combined))
+            wins += 1
+            net_profit += profit
+        if truncated:
+            break
+
+    decided = wins + losses
+    roi = net_profit / total_staked * 100 if total_staked else 0.0
+    return {
+        "category": category,
+        "legs": legs,
+        "sport": sport,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "combinations_tested": tested,
+        "wins": wins,
+        "losses": losses,
+        "pushes": pushes,
+        "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
+        "stake_per_parlay": stake,
+        "total_staked": round(total_staked, 2),
+        "net_profit": round(net_profit, 2),
+        "roi_percent": round(roi, 2),
+        "data_note": (
+            "Historical closing-line outcomes only. "
+            + ("Calculation stopped at 50,000 combinations." if truncated else "All qualifying combinations in the imported dataset were evaluated.")
+            + " Results depend on imported coverage, bookmaker, and odds quality; they are not a prediction of future performance."
+        ),
+    }
