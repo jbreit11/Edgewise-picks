@@ -3663,6 +3663,7 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
     assert data["opponent_splits"][0]["games"] == 3
     assert data["opponent_splits"][0]["opponent_team"] == "Team A"
     assert "not predictive probabilities" in data["data_note"]
+    assert data["recency_weighted_baseline"] is None  # eight-game minimum is intentional
 
 
 def test_nfl_team_stats_are_game_scoped_and_prop_baseline_shows_team_level_defense_allowed():
@@ -4418,3 +4419,40 @@ def test_prop_baseline_as_of_requires_timezone_aware_cutoff():
     )
     assert response.status_code == 422
     assert "timezone offset" in response.json()["detail"]
+
+
+def test_nfl_prop_baseline_adds_recency_weighted_research_estimate_after_sample_gate():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    values = [30, 10, 25, 5, 20, 15, 10, 5]
+    with TestingSessionLocal() as db:
+        for index, value in enumerate(values):
+            kickoff = base - timedelta(days=index * 7)
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id="weighted-player", entity_name="Weighted Receiver",
+                metric="receiving_yards", value_number=value, unit="yards",
+                source="nflverse", source_record_id=f"weighted-game-{index}",
+                event_key=f"nfl:weighted-game-{index}",
+                event_start_at=kickoff, observed_at=kickoff + timedelta(hours=4),
+                context={"stat_scope": "game", "game_date": kickoff.date().isoformat(),
+                         "opponent_team_id": "BBB", "position": "WR"},
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/weighted-player/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards", "line": 15, "limit": 20},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    estimate = data["recency_weighted_baseline"]
+    assert estimate["games_sampled"] == 8
+    assert estimate["estimated_value"] == pytest.approx(16.928, abs=0.001)
+    assert estimate["historical_weighted_over_rate_pct"] == pytest.approx(46.3, abs=0.1)
+    assert estimate["historical_weighted_under_rate_pct"] == pytest.approx(44.6, abs=0.1)
+    assert estimate["historical_weighted_push_rate_pct"] == pytest.approx(9.1, abs=0.1)
+    assert estimate["weighted_standard_deviation"] == pytest.approx(9.266, abs=0.001)
+    assert estimate["recency_decay"] == 0.85
+    assert "not calibrated future probabilities" in estimate["note"]
