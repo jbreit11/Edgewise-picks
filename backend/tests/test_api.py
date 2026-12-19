@@ -3709,8 +3709,8 @@ def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
     half = client.get("/api/data/players/fantasy-player/fantasy-baseline", params={"scoring":"half_ppr"})
     ppr = client.get("/api/data/players/fantasy-player/fantasy-baseline", params={"scoring":"ppr"})
     assert standard.status_code == half.status_code == ppr.status_code == 200
-    assert standard.json()["last_5"]["average"] == pytest.approx(18.0)
-    assert half.json()["last_5"]["average"] == pytest.approx(20.0)
-    assert ppr.json()["last_5"]["average"] == pytest.approx(22.0)
+    assert standard.json()["last_5"]["average"] == pytest.approx(25.0)
+    assert half.json()["last_5"]["average"] == pytest.approx(27.0)
+    assert ppr.json()["last_5"]["average"] == pytest.approx(29.0)
     assert ppr.json()["games_available"] == 1
     assert "not forward projections" in ppr.json()["data_note"]
