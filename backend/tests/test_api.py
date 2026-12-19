@@ -3752,6 +3752,16 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
                     "opponent_team": "Defense", "position": position,
                 },
             ))
+        # Season aggregates must never be mixed into per-game matchup totals.
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="wr-season-total", entity_name="WR Season Total",
+            metric="receiving_yards", value_number=1800, unit="yards",
+            source="nflverse", source_record_id="pos-season-total",
+            event_key="nfl:season-2026", observed_at=base + timedelta(days=100),
+            context={"stat_scope":"season", "opponent_team_id":"DEF",
+                     "opponent_team":"Defense", "position":"WR"},
+        ))
         # A second game proves averages use game totals, not player-row averages.
         db.add(DataObservation(
             sport="nfl", league="NFL", entity_type="player",
