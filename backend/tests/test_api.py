@@ -1564,3 +1564,47 @@ def test_nfl_roster_rows_normalize_public_player_context():
     assert values["roster_status"] == "ACT"
     assert values["roster_team"] == "CHI"
     assert all(row["entity_name"] == "Test Running Back" for row in rows)
+
+
+def test_nhl_skater_and_goalie_leaders_normalize_player_metrics():
+    skaters = data_sources.normalize_nhl_leaders({
+        "data": [{
+            "playerId": 8478402,
+            "firstName": {"default": "Connor"},
+            "lastName": {"default": "McDavid"},
+            "teamAbbrev": "EDM",
+            "goals": 24, "assists": 38, "points": 62, "gamesPlayed": 40,
+        }]
+    }, "skater_leaders", "2026-12-19T12:00:00+00:00")
+    metrics = {row["metric"]: row["value_number"] for row in skaters}
+    assert metrics["goals"] == 24
+    assert metrics["assists"] == 38
+    assert all(row["entity_name"] == "Connor McDavid" for row in skaters)
+    assert all(row["context"]["team"] == "EDM" for row in skaters)
+
+    goalies = data_sources.normalize_nhl_leaders({
+        "goalies": [{
+            "playerId": 8476883, "name": "Example Goalie",
+            "teamAbbrev": "CHI", "savePctg": 0.915, "wins": 12,
+        }]
+    }, "goalie_leaders")
+    assert {row["metric"]: row["value_number"] for row in goalies}["savepctg"] == 0.915
+
+
+def test_nhl_leader_refresh_is_protected_and_persists_stats(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "nhl_data", lambda resource, date_value, game_id, team, player_id: {
+        "provider": "nhl_web_api", "source_url": "https://example.test/leaders",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "data": {"data": [{
+            "playerId": 8478402, "firstName": {"default": "Connor"},
+            "lastName": {"default": "McDavid"}, "teamAbbrev": "EDM",
+            "goals": 24, "assists": 38,
+        }]},
+    })
+    response = client.post(
+        "/api/data/pro/nhl/skater_leaders/refresh",
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 2
