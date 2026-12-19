@@ -1502,6 +1502,12 @@ def test_nfl_player_stats_normalize_numeric_metrics():
     metrics = {row["metric"]: row["value_number"] for row in rows}
     assert metrics["receptions"] == 7
     assert metrics["receiving_yards"] == 92
+    bad_rows = data_sources.normalize_nfl_rows("player_stats", [{
+        "gsis_id": "player-3", "player_display_name": "Bad Data",
+        "recent_team": "GB", "season": "2026", "week": "16",
+        "game_id": "2026_16_GB_CHI", "receiving_yards": "inf",
+    }])
+    assert bad_rows == []
 
 
 def test_nhl_scoreboard_normalizes_game_state_and_team_scores():
@@ -3235,6 +3241,11 @@ def test_nfl_player_stats_refresh_crosswalks_game_ids_to_espn_odds_ids(monkeypat
     assert aliased is not None
     assert aliased.value_number == 112
     assert aliased.context["stat_scope"] == "game"
+    assert aliased.context["opponent_team"] == "GB"
+    assert aliased.context["opponent_team_id"] == "GB"
+    assert aliased.context["home_away"] == "away"
+    assert aliased.event_start_at is not None
+    assert aliased.event_start_at.isoformat().startswith("2026-12-19")
     db.close()
 
 
