@@ -2028,9 +2028,13 @@ def test_nfl_weekly_team_stats_normalize_team_metrics():
         "team": "GB", "season": "2026", "week": "16", "game_id": "2026_16_CHI_GB",
         "total_yards": "390", "passing_yards": "260", "rushing_yards": "130",
     }], observed_at="2026-12-19T12:00:00+00:00")
-    metrics = {row["metric"]: row["value_number"] for row in rows}
-    assert metrics == {"total_yards": 390, "passing_yards": 260, "rushing_yards": 130}
+    metrics = {row["metric"]: row for row in rows}
+    assert {key: row["value_number"] for key, row in metrics.items()} == {
+        "total_yards": 390, "passing_yards": 260, "rushing_yards": 130
+    }
     assert all(row["entity_type"] == "team" and row["entity_id"] == "GB" for row in rows)
+    assert all(row["event_key"] == "nfl:2026_16_CHI_GB" for row in rows)
+    assert all(row["context"]["stat_scope"] == "game" for row in rows)
 
 
 def test_nflverse_team_stats_uses_official_weekly_release(monkeypatch):
