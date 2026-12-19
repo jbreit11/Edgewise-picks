@@ -3888,3 +3888,45 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     assert sum(dk["selections"].values()) == 100
     assert dk["overround_percent"] > 0
     assert "not a prediction" in payload["data_note"]
+
+
+def test_odds_quality_reports_bookmaker_market_freshness_and_event_coverage():
+    from app.models import MarketOddsSnapshot
+    now = datetime.now(timezone.utc)
+    db = TestingSessionLocal()
+    db.add_all([
+        MarketOddsSnapshot(
+            event_key="nfl:game-1", sport="nfl", league="NFL",
+            market_type="moneyline", market_name="Moneyline", selection="Home",
+            line_value=None, odds_american=-115, bookmaker="Book A", source="test",
+            source_record_id="quality-1", snapshot_type="update",
+            observed_at=now - timedelta(minutes=3),
+        ),
+        MarketOddsSnapshot(
+            event_key="nfl:game-2", sport="nfl", league="NFL",
+            market_type="moneyline", market_name="Moneyline", selection="Away",
+            line_value=None, odds_american=105, bookmaker="Book A", source="test",
+            source_record_id="quality-2", snapshot_type="update",
+            observed_at=now - timedelta(minutes=2),
+        ),
+        MarketOddsSnapshot(
+            event_key="nfl:game-3", sport="nfl", league="NFL",
+            market_type="spread", market_name="Spread", selection="Home -3.5",
+            line_value=-3.5, odds_american=-110, bookmaker="Book B", source="test",
+            source_record_id="quality-3", snapshot_type="update",
+            observed_at=now - timedelta(hours=2),
+        ),
+    ])
+    db.commit()
+    db.close()
+
+    response = client.get("/api/odds/quality", params={"sport": "nfl", "freshness_seconds": 900})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["groups_returned"] == 2
+    fresh = next(row for row in data["groups"] if row["bookmaker"] == "Book A")
+    stale = next(row for row in data["groups"] if row["bookmaker"] == "Book B")
+    assert fresh["freshness"] == "fresh"
+    assert fresh["events_covered"] == 2
+    assert fresh["quotes_stored"] == 2
+    assert stale["freshness"] == "stale"
