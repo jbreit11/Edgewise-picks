@@ -800,7 +800,10 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "entity_name": team_id, "metric": metric,
                     "value_number": number, "value_text": None, "unit": "",
                     "source": "nflverse", "source_record_id": f"{team_id}:{season}:{week}:{metric}",
-                    "observed_at": timestamp, "context": base_context,
+                    "observed_at": timestamp, "context": {
+                        **base_context, "stat_scope": "game" if game_id else "unknown",
+                        "game_id": str(game_id) if game_id else None,
+                    },
                 })
         elif resource in {"player_stats", "snap_counts"}:
             snap_metrics = {
