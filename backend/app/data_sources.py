@@ -9,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import json
+import re
 
 PROVIDERS = [
     {
@@ -246,6 +247,55 @@ def event_weather(latitude: float, longitude: float, event_date: str, event_hour
 
 
 
+def normalize_mlb_player_stats(
+    payload: dict,
+    person_id: int,
+    season: int,
+    group: str,
+    split_type: str,
+    observed_at: str | None = None,
+) -> list[dict]:
+    """Convert MLB numeric stat splits into the common Edgewise observation format."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    normalized = []
+    for block in payload.get("stats", []):
+        for split in block.get("splits", []):
+            stat_values = split.get("stat") or {}
+            sample_size = stat_values.get("gamesPlayed")
+            split_season = str(split.get("season") or season)
+            for source_metric, raw_value in stat_values.items():
+                if isinstance(raw_value, bool) or raw_value is None:
+                    continue
+                try:
+                    numeric_value = float(raw_value)
+                except (TypeError, ValueError):
+                    continue
+                metric = re.sub(r"(?<!^)(?=[A-Z])", "_", source_metric).lower()
+                normalized.append({
+                    "sport": "baseball",
+                    "league": "MLB",
+                    "event_key": "",
+                    "event_start_at": None,
+                    "entity_type": "player",
+                    "entity_id": str(person_id),
+                    "entity_name": "",
+                    "metric": metric,
+                    "value_number": numeric_value,
+                    "value_text": None,
+                    "unit": "",
+                    "source": "mlb_stats_api",
+                    "source_record_id": f"{person_id}:{split_season}:{group}:{split_type}:{metric}",
+                    "observed_at": timestamp,
+                    "context": {
+                        "season": split_season,
+                        "group": group,
+                        "split": split_type,
+                        "games_played": sample_size,
+                    },
+                })
+    return normalized
+
+
 def mlb_player_stats(person_id: int, season: int, group: str = "hitting", stats: str = "season") -> dict:
     """Fetch a player's MLB season stats or game log from the public MLB Stats API."""
     if group not in {"hitting", "pitching", "fielding"}:
@@ -266,7 +316,10 @@ def mlb_player_stats(person_id: int, season: int, group: str = "hitting", stats:
         "source_url": url,
         "attribution_required": False,
         "data": payload,
-        "note": "MLB-only official statistics. Confirm season/split and sample size before comparing players.",
+        "normalized_observations": normalize_mlb_player_stats(
+            payload, person_id, season, group, stats
+        ),
+        "note": "MLB-only official statistics. Confirm season/split and sample size before comparing players. normalized_observations are formatted for the Edgewise observation import endpoint.",
     }
 
 
