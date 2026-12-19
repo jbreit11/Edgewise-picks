@@ -2065,6 +2065,53 @@ def test_espn_odds_normalizer_extracts_moneyline_spread_and_total():
     assert all(row["source"] == "espn_public_data" for row in rows)
 
 
+def test_espn_quote_identity_is_stable_and_price_changes_appear_in_market_movement():
+    from app.models import MarketOddsSnapshot
+
+    now = datetime.now(timezone.utc)
+    event_start = now + timedelta(days=1)
+    payloads = [
+        ({"items": [{
+            "provider": {"name": "DraftKings"},
+            "homeTeamOdds": {"moneyLine": -150},
+            "awayTeamOdds": {"moneyLine": 130},
+        }]}, now - timedelta(hours=2)),
+        ({"items": [{
+            "provider": {"name": "DraftKings"},
+            "homeTeamOdds": {"moneyLine": -135},
+            "awayTeamOdds": {"moneyLine": 130},
+        }]}, now - timedelta(hours=1)),
+    ]
+    normalized = [
+        data_sources.normalize_espn_odds(
+            payload, "nfl", "401movementtest", "GB", "CHI",
+            event_start.isoformat(), observed.isoformat(),
+        )
+        for payload, observed in payloads
+    ]
+    first_home = next(row for row in normalized[0] if row["selection"] == "GB")
+    second_home = next(row for row in normalized[1] if row["selection"] == "GB")
+    assert first_home["source_record_id"] == second_home["source_record_id"]
+
+    with TestingSessionLocal() as db:
+        inserted_first, _ = main_module.persist_market_odds(db, normalized[0])
+        inserted_second, refreshed_second = main_module.persist_market_odds(db, normalized[1])
+        assert inserted_first == 2
+        assert inserted_second == 1
+        assert refreshed_second == 1
+
+    response = client.get(
+        "/api/odds/movement",
+        params={"event_key": "espn:nfl:nfl:401movementtest"},
+    )
+    assert response.status_code == 200
+    movement = next(item for item in response.json()["movements"] if item["selection"] == "GB")
+    assert movement["snapshots"] == 2
+    assert movement["opening_odds_american"] == -150
+    assert movement["current_odds_american"] == -135
+    assert movement["price_changed"] is True
+
+
 def test_espn_event_odds_adapter_dereferences_provider_items(monkeypatch):
     urls = []
     def fake_json(url):
