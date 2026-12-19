@@ -168,8 +168,13 @@ def persist_market_odds(db: Session, quotes) -> tuple[int, int]:
         prior = history.get(base_id, [])
         latest = max(prior, key=lambda item: as_utc(item.observed_at)) if prior else None
         if latest is not None:
-            changed = any(getattr(latest, field) != value for field, value in values.items()
-                          if field != "observed_at")
+            def same_value(current, incoming):
+                if isinstance(current, datetime) and isinstance(incoming, datetime):
+                    return as_utc(current) == as_utc(incoming)
+                return current == incoming
+
+            changed = any(not same_value(getattr(latest, field), value)
+                          for field, value in values.items() if field != "observed_at")
             if not changed:
                 latest.observed_at = max(as_utc(latest.observed_at), observed_at)
                 refreshed += 1
