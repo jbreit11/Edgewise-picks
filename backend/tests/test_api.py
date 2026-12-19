@@ -2987,3 +2987,26 @@ def test_player_prop_settlement_supports_common_nfl_and_mlb_markets(monkeypatch)
     assert len(outcomes) == 2
     assert all(outcome.result == "win" for outcome in outcomes)
     db.close()
+
+
+def test_nfl_game_player_stats_use_scoreboard_event_key_and_game_scope():
+    rows = data_sources.normalize_nfl_rows("player_stats", [{
+        "gsis_id": "00-0036322", "player_display_name": "Justin Jefferson",
+        "recent_team": "MIN", "position": "WR", "season": "2026",
+        "week": "16", "game_id": "2026_16_MIN_GB",
+        "receiving_yards": "112", "receptions": "8",
+    }], observed_at="2026-12-20T04:00:00+00:00")
+    receiving_yards = next(row for row in rows if row["metric"] == "receiving_yards")
+    assert receiving_yards["event_key"] == "nfl:2026_16_MIN_GB"
+    assert receiving_yards["context"]["stat_scope"] == "game"
+    assert receiving_yards["context"]["game_id"] == "2026_16_MIN_GB"
+    assert receiving_yards["source_record_id"].startswith("00-0036322:nfl:2026_16_MIN_GB:")
+
+
+def test_nfl_player_stats_without_game_id_are_not_marked_game_scoped():
+    rows = data_sources.normalize_nfl_rows("player_stats", [{
+        "gsis_id": "00-0036322", "player_display_name": "Justin Jefferson",
+        "season": "2026", "week": "16", "receiving_yards": "112",
+    }], observed_at="2026-12-20T04:00:00+00:00")
+    assert rows[0]["event_key"] == ""
+    assert rows[0]["context"]["stat_scope"] == "unknown"
