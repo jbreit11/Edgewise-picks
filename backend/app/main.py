@@ -1139,8 +1139,8 @@ def get_player_prop_baseline(
                 "previous_5_average": round(previous_workload_average, 3) if previous_workload_average is not None else None,
                 "difference": round(recent_workload_average - previous_workload_average, 3)
                     if recent_workload_average is not None and previous_workload_average is not None else None,
-                "direction": "up" if recent_workload_average > previous_workload_average
-                    else "down" if recent_workload_average < previous_workload_average
+                "direction": "up" if recent_workload_average is not None and previous_workload_average is not None and recent_workload_average > previous_workload_average
+                    else "down" if recent_workload_average is not None and previous_workload_average is not None and recent_workload_average < previous_workload_average
                     else "flat" if recent_workload_average is not None and previous_workload_average is not None
                     else None,
                 "note": "Workload is descriptive context, not a projection. Coverage depends on the sport and source.",
