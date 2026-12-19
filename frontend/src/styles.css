@@ -23,3 +23,12 @@ button:disabled{opacity:.65;cursor:wait}.backtest-note{font-size:12px;color:#9aa
 @media(max-width:420px){.dfs-controls{grid-template-columns:1fr}}
 
 .quote-baseline{background:#0e1929;border:1px solid #29384d;border-radius:9px;padding:10px;margin:8px 0}.quote-baseline p{margin:7px 0;font-size:13px}.sports-quotes h4{margin:14px 0 6px}.sports-quotes details{margin-top:12px;color:#9aabc1}.sports-quotes summary{cursor:pointer}
+
+/* Navigation and controls: keep the compact mobile layout usable without wrapping or layout jumps. */
+nav{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:2px 0 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+nav button{flex:0 0 auto;white-space:nowrap;scroll-snap-align:start;transition:background-color .16s ease,border-color .16s ease,transform .16s ease}
+button{touch-action:manipulation;transition:background-color .16s ease,border-color .16s ease,opacity .16s ease}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #71e0b5;outline-offset:2px}
+input,select{min-width:0}
+@media(hover:hover){button:not(:disabled):hover{border-color:#71e0b5;filter:brightness(1.08)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
