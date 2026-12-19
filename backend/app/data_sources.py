@@ -832,6 +832,46 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
             })
     return output
 
+def normalize_nhl_roster(payload: dict, team: str, observed_at: str | None = None) -> list[dict]:
+    """Normalize NHL team roster membership so player IDs can be discovered before stat refresh."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    output = []
+    for group in ("forwards", "defensemen", "goalies"):
+        for player in payload.get(group, []) if isinstance(payload, dict) else []:
+            if not isinstance(player, dict):
+                continue
+            player_id = player.get("id") or player.get("playerId")
+            if player_id is None:
+                continue
+            first = player.get("firstName") or {}
+            last = player.get("lastName") or {}
+            if isinstance(first, dict):
+                first = first.get("default") or ""
+            if isinstance(last, dict):
+                last = last.get("default") or ""
+            name = str(player.get("fullName") or f"{first} {last}".strip() or player_id)
+            position = player.get("positionCode") or group.rstrip("s")
+            base = {
+                "sport": "nhl", "league": "NHL", "event_key": "",
+                "event_start_at": None, "entity_type": "player",
+                "entity_id": str(player_id), "entity_name": name,
+                "unit": "", "source": "nhl_web_api",
+                "observed_at": timestamp,
+                "context": {"team": team.upper(), "position": position, "roster_group": group},
+            }
+            for metric, value in (
+                ("roster_status", "active"),
+                ("position", str(position)),
+                ("team", team.upper()),
+            ):
+                output.append({
+                    **base, "metric": metric,
+                    "value_number": None, "value_text": value,
+                    "source_record_id": f"nhl:roster:{team.upper()}:{player_id}:{metric}",
+                })
+    return output
+
+
 def normalize_nhl_player_landing(payload: dict, player_id: int, observed_at: str | None = None) -> list[dict]:
     """Flatten numeric NHL player landing stats while preserving their source path."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
