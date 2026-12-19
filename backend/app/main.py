@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, espn_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MarketOddsSnapshot, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -464,6 +464,68 @@ def refresh_espn_league_scoreboard(
         "observations_received": len(observations), "observations_inserted": inserted,
         "observations_already_present": skipped, "fetched_at": result["checked_at"],
         "source_url": result["source_url"],
+    }
+
+
+
+@app.get("/api/data/espn/{sport_category}/{league_code}/odds/{event_id}")
+def get_espn_league_event_odds(
+    sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
+    league_code: str = Path(min_length=2, max_length=50),
+    event_id: str = Path(min_length=1, max_length=30),
+    home_team: str = Query(default="Home", max_length=100),
+    away_team: str = Query(default="Away", max_length=100),
+    event_start_at: datetime | None = None,
+):
+    """Fetch market prices for a named domestic or international ESPN league event."""
+    try:
+        result = espn_league_event_odds(sport_category, league_code, event_id)
+        result["normalized_quotes"] = normalize_espn_odds(
+            result["data"], sport_category, event_id, home_team, away_team,
+            event_start_at.isoformat() if event_start_at else None,
+            result["checked_at"], league_code,
+        )
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/data/espn/{sport_category}/{league_code}/odds/{event_id}/refresh")
+def refresh_espn_league_event_odds(
+    sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
+    league_code: str = Path(min_length=2, max_length=50),
+    event_id: str = Path(min_length=1, max_length=30),
+    home_team: str = Query(default="Home", max_length=100),
+    away_team: str = Query(default="Away", max_length=100),
+    event_start_at: datetime | None = None,
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Protected odds ingestion for an international or domestic ESPN league event."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = espn_league_event_odds(sport_category, league_code, event_id)
+        quotes = normalize_espn_odds(
+            result["data"], sport_category, event_id, home_team, away_team,
+            event_start_at.isoformat() if event_start_at else None,
+            result["checked_at"], league_code,
+        )
+        inserted, updated = persist_market_odds(db, quotes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "sport": sport_category, "league": league_code, "event_id": event_id,
+        "quotes_received": len(quotes), "quotes_inserted": inserted, "quotes_updated": updated,
+        "checked_at": result["checked_at"], "source_url": result["source_url"],
+        "note": "Only valid published quotes are stored; no odds are generated when the provider has none.",
     }
 
 
