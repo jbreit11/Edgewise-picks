@@ -173,6 +173,8 @@ class StraightBacktestSummary(BaseModel):
     market_type: MarketType | None
     sport: str | None
     league: str | None
+    bookmaker: str | None
+    market_name: str | None
     start_date: str
     end_date: str
     bets_tested: int
