@@ -54,6 +54,13 @@ class MoneylineLegCreate(BaseModel):
     odds_american: int
     event_start_at: datetime
 
+    @field_validator("event_start_at")
+    @classmethod
+    def require_timezone_aware_event_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Event start time must include a timezone offset.")
+        return value.astimezone(timezone.utc)
+
     @field_validator("odds_american")
     @classmethod
     def valid_american_odds(cls, value: int) -> int:
