@@ -176,23 +176,44 @@ def import_historical_moneyline(
         raise HTTPException(status_code=503, detail="Historical data import is not configured.")
     if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
         raise HTTPException(status_code=401, detail="A valid historical import key is required.")
-    records = [
-        HistoricalMoneylineOutcome(
-            event_key=row.event_key.strip(),
+    existing = set(
+        db.execute(
+            select(
+                HistoricalMoneylineOutcome.event_key,
+                HistoricalMoneylineOutcome.selection,
+                HistoricalMoneylineOutcome.bookmaker,
+                HistoricalMoneylineOutcome.is_closing_line,
+            )
+        ).all()
+    )
+    records = []
+    seen = set(existing)
+    skipped = 0
+    for row in payload.outcomes:
+        key = (
+            row.event_key.strip(),
+            row.selection.strip(),
+            row.bookmaker.strip(),
+            row.is_closing_line,
+        )
+        if key in seen:
+            skipped += 1
+            continue
+        seen.add(key)
+        records.append(HistoricalMoneylineOutcome(
+            event_key=key[0],
             sport=row.sport.strip(),
             league=row.league.strip(),
             event_start_at=row.event_start_at,
-            selection=row.selection.strip(),
+            selection=key[1],
             odds_american=row.odds_american,
             result=row.result,
-            bookmaker=row.bookmaker.strip(),
+            bookmaker=key[2],
             is_closing_line=row.is_closing_line,
-        )
-        for row in payload.outcomes
-    ]
+        ))
     db.add_all(records)
     db.commit()
-    return {"imported": len(records)}
+    return {"imported": len(records), "skipped_duplicates": skipped}
 
 
 @app.get("/api/backtest/moneyline-parlays", response_model=BacktestSummary)
@@ -223,14 +244,14 @@ def backtest_moneyline_parlays(
             continue
         if category == "underdogs" and row.odds_american <= 0:
             continue
-        grouped.setdefault(row.event_start_at.date(), []).append(row)
+        grouped.setdefault((row.event_start_at.date(), row.bookmaker), []).append(row)
 
     tested = wins = losses = pushes = 0
     total_staked = net_profit = 0.0
     truncated = False
     max_combinations = 50000
-    for event_day in sorted(grouped):
-        candidates = grouped[event_day]
+    for event_day_and_bookmaker in sorted(grouped):
+        candidates = grouped[event_day_and_bookmaker]
         for combo_rows in combinations(candidates, legs):
             if len({row.event_key for row in combo_rows}) != legs:
                 continue
