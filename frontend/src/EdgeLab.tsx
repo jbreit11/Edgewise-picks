@@ -23,6 +23,7 @@ const dateLabel = (value: string | null) => value ? new Date(value).toLocaleDate
 export default function EdgeLab() {
   const [sport, setSport] = useState('all');
   const [market, setMarket] = useState('all');
+  const [playerQuery, setPlayerQuery] = useState('');
   const [minBets, setMinBets] = useState('100');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -41,6 +42,7 @@ export default function EdgeLab() {
       if (includeSnapshots) params.set('include_pre_event_snapshots', 'true');
       if (sport !== 'all') params.set('sport', sport);
       if (market !== 'all') params.set('market_type', market);
+      if (playerQuery.trim() && market === 'player_prop') params.set('player_query', playerQuery.trim());
       if (startDate) params.set('start_date', startDate);
       if (endDate) params.set('end_date', endDate);
       const response = await fetch(API_BASE + '/api/backtest/league-edge-scan?' + params.toString());
@@ -64,6 +66,7 @@ export default function EdgeLab() {
           <option value="all">All markets</option><option value="moneyline">Moneyline</option><option value="spread">Spread</option><option value="total">Totals</option><option value="player_prop">Player props</option>
         </select></label>
       </div>
+      {market === 'player_prop' && <label>Player name filter (optional)<input value={playerQuery} onChange={e => setPlayerQuery(e.target.value)} placeholder="e.g. player surname"/></label>}
       <div className="two">
         <label>Minimum unique games/events<select value={minBets} onChange={e => setMinBets(e.target.value)}><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option><option value="1000">1,000</option></select></label>
         <label>Start date (optional)<input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}/></label>
