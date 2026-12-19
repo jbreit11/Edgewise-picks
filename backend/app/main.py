@@ -1712,6 +1712,7 @@ def settle_market_history(
 def scan_historical_league_edges(
     sport: str | None = None,
     market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
+    player_query: str | None = Query(default=None, min_length=2, max_length=100),
     start_date: date | None = None,
     end_date: date | None = None,
     min_bets: int = Query(default=100, ge=10, le=10000),
@@ -1728,6 +1729,16 @@ def scan_historical_league_edges(
         query = query.where(HistoricalMarketOutcome.sport == sport.strip().lower())
     if market_type:
         query = query.where(HistoricalMarketOutcome.market_type == market_type)
+    if player_query:
+        if market_type not in (None, "player_prop"):
+            raise HTTPException(status_code=422, detail="Player name filtering is only valid for player_prop markets.")
+        query = query.where(
+            HistoricalMarketOutcome.market_type == "player_prop",
+            or_(
+                HistoricalMarketOutcome.selection.ilike(f"%{player_query.strip()}%"),
+                HistoricalMarketOutcome.market_name.ilike(f"%{player_query.strip()}%"),
+            ),
+        )
     if start_date:
         query = query.where(HistoricalMarketOutcome.event_start_at >= datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc))
     if end_date:
@@ -1822,6 +1833,7 @@ def scan_historical_league_edges(
         "price_basis_filter": "verified_closing_and_pre_event_proxy" if include_pre_event_snapshots else "verified_closing_lines_only",
         "segments_found": len(reports),
         "minimum_unique_events": min_bets, "flat_stake": stake,
+        "player_query": player_query.strip() if player_query else None,
         "training_fraction": 0.70, "holdout_fraction": 0.30, "segments": reports,
         "warning": "The newest 30% is held out chronologically and is not used to rank training-period discovery. Positive holdout ROI is only a candidate for replication, not proof of an edge. This screen does not correct for multiple comparisons, survivorship, stale prices, market limits, or data-source bias. Validate on a later untouched period and compare against a vig-aware baseline.",
     }
