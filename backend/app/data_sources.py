@@ -63,7 +63,7 @@ PROVIDERS = [
         "id": "nflverse",
         "name": "nflverse",
         "sports": ["nfl"],
-        "data": ["play_by_play", "weekly_player_stats", "rosters", "injury_reports", "depth_charts", "schedules", "historical_lines"],
+        "data": ["play_by_play", "weekly_player_stats", "weekly_team_stats", "rosters", "injury_reports", "depth_charts", "schedules", "historical_lines"],
         "access": "Free public CSV releases; no API key",
         "freshness": "Schedules update frequently on game days; injuries, rosters and depth charts update on scheduled source workflows",
         "limitations": "Community-maintained data, not a licensed live odds feed. Availability depends on source publication and corrections; verify timestamps.",
@@ -171,12 +171,13 @@ def nflverse_data(resource: str, season: int | None = None) -> dict:
     resource_paths = {
         "schedules": "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
         "player_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_{season}.csv",
+        "team_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_team/stats_team_week_{season}.csv",
         "injuries": f"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_{season}.csv",
         "depth_charts": f"https://github.com/nflverse/nflverse-data/releases/download/depth_charts/depth_charts_{season}.csv",
         "rosters": f"https://github.com/nflverse/nflverse-data/releases/download/rosters/roster_{season}.csv",
     }
     if resource not in resource_paths:
-        raise ValueError("NFL resource must be schedules, player_stats, injuries, depth_charts, or rosters.")
+        raise ValueError("NFL resource must be schedules, player_stats, team_stats, injuries, depth_charts, or rosters.")
     if resource != "schedules" and (season is None or season < 2001 or season > 2100):
         raise ValueError("A valid season is required for this NFL resource.")
     url = resource_paths[resource]
@@ -272,6 +273,26 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "entity_name": player_name, "metric": "depth_chart_position",
                     "value_number": None, "value_text": str(depth), "unit": "",
                     "source": "nflverse", "source_record_id": f"{player_id}:{season}:{week}:depth",
+                    "observed_at": timestamp, "context": base_context,
+                })
+        elif resource == "team_stats":
+            team_id = str(row.get("team") or row.get("recent_team") or "")
+            excluded = {"season", "week", "team", "recent_team", "opponent_team", "game_id", "season_type"}
+            for metric, raw in row.items():
+                if metric in excluded or raw in (None, ""):
+                    continue
+                try:
+                    number = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(number):
+                    continue
+                output.append({
+                    "sport": "nfl", "league": "NFL", "event_key": str(game_id),
+                    "event_start_at": None, "entity_type": "team", "entity_id": team_id,
+                    "entity_name": team_id, "metric": metric,
+                    "value_number": number, "value_text": None, "unit": "",
+                    "source": "nflverse", "source_record_id": f"{team_id}:{season}:{week}:{metric}",
                     "observed_at": timestamp, "context": base_context,
                 })
         elif resource == "player_stats":
