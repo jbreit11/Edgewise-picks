@@ -1997,3 +1997,65 @@ def test_league_specific_elo_ratings_accept_international_soccer():
     assert result["league"] == "eng.2"
     assert result["games_included"] == 3
     assert result["teams_rated"] == 2
+
+
+def test_sportapi_normalizer_handles_international_hockey_and_soccer():
+    hockey = data_sources.normalize_sportapi_scoreboard({
+        "data": [{
+            "id": 987, "start": "2026-12-20T18:00:00Z", "status": "FT",
+            "league": {"slug": "shl", "name": "Swedish Hockey League"},
+            "home": {"id": 11, "name": "Home Hockey", "score": 3, "periods": [1, 1, 1]},
+            "away": {"id": 22, "name": "Away Hockey", "score": 2, "periods": [0, 1, 1]},
+        }]
+    }, "hockey", "2026-12-20T20:00:00+00:00")
+    assert len(hockey) == 3
+    assert hockey[0]["league"] == "shl"
+    assert hockey[1]["metric"] == "home_score"
+    assert hockey[1]["value_number"] == 3
+    assert hockey[2]["value_number"] == 2
+
+    soccer = data_sources.normalize_sportapi_scoreboard({
+        "data": [{
+            "id": 123, "status": "FT", "league": {"slug": "eng-national-league", "name": "National League"},
+            "home": {"id": 1, "name": "Home FC", "score": 1},
+            "away": {"id": 2, "name": "Away FC", "score": 1},
+        }]
+    }, "soccer")
+    assert soccer[0]["league"] == "eng-national-league"
+    assert soccer[0]["entity_name"] == "Away FC at Home FC"
+
+
+def test_sportapi_scoreboard_route_uses_server_provider_adapter(monkeypatch):
+    monkeypatch.setattr(main_module, "sportapi_scoreboard", lambda sport, date_value, league, timezone_name: {
+        "provider": "sportapi_ai", "sport": sport, "league_filter": league,
+        "date": date_value, "timezone": timezone_name,
+        "checked_at": "2026-12-20T20:00:00+00:00", "source_url": "https://example.test",
+        "data": {"data": [{"id": 987}]},
+    })
+    response = client.get("/api/data/sportapi/hockey/scoreboard", params={
+        "date": "2026-12-20", "league": "shl", "tz": "Europe/Stockholm",
+    })
+    assert response.status_code == 200
+    assert response.json()["league_filter"] == "shl"
+
+
+def test_sportapi_refresh_is_protected_and_persists_rows(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "sportapi_scoreboard", lambda sport, date_value, league, timezone_name: {
+        "provider": "sportapi_ai", "sport": sport, "league_filter": league,
+        "date": date_value, "timezone": timezone_name,
+        "checked_at": "2026-12-20T20:00:00+00:00", "source_url": "https://example.test",
+        "data": {"data": [{
+            "id": 987, "start": "2026-12-20T18:00:00Z", "status": "FT",
+            "league": {"slug": "shl", "name": "Swedish Hockey League"},
+            "home": {"id": 11, "name": "Home Hockey", "score": 3},
+            "away": {"id": 22, "name": "Away Hockey", "score": 2},
+        }]},
+    })
+    response = client.post(
+        "/api/data/sportapi/hockey/scoreboard/refresh",
+        params={"date": "2026-12-20", "league": "shl"},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 3
