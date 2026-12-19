@@ -3775,6 +3775,20 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
             context={"stat_scope":"game", "game_date":"2026-10-02",
                      "opponent_team_id":"DEF", "opponent_team":"Defense", "position":"WR"},
         ))
+        # Four intervening games make the last-five window exclude the
+        # oldest game; IDs intentionally do not follow game-date order.
+        for offset, value in enumerate((10, 20, 30, 40), start=2):
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id=f"wr-extra-{offset}", entity_name=f"WR Extra {offset}",
+                metric="receiving_yards", value_number=value, unit="yards",
+                source="nflverse", source_record_id=f"pos-extra-{offset}",
+                event_key=f"nfl:opaque-{10-offset}",
+                observed_at=base + timedelta(days=offset),
+                event_start_at=base + timedelta(days=offset),
+                context={"stat_scope":"game", "game_date":f"2026-10-{offset+1:02d}",
+                         "opponent_team_id":"DEF", "opponent_team":"Defense", "position":"WR"},
+            ))
         db.add(DataObservation(
             sport="nfl", league="NFL", entity_type="player",
             entity_id="target-player", entity_name="Target",
@@ -3795,11 +3809,11 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     defense = next(item for item in data["opponent_position_defense"] if item["team_id"] == "DEF")
     wr = next(item for item in defense["positions"] if item["position"] == "WR")
     te = next(item for item in defense["positions"] if item["position"] == "TE")
-    assert wr["production_allowed"]["receiving_yards"]["games"] == 2
-    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 112.5
+    assert wr["production_allowed"]["receiving_yards"]["games"] == 6
+    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 55
     # Opaque event IDs sort the opposite way from actual kickoff dates here.
-    # The most recent game is 125 yards, not the 100-yard older game.
-    assert wr["production_allowed"]["receiving_yards"]["last_5_average"] == 125
+    # The oldest 100-yard game must fall outside the five-game window.
+    assert wr["production_allowed"]["receiving_yards"]["last_5_average"] == 45
     assert wr["production_allowed"]["receptions"]["average_allowed"] == 9
     assert te["production_allowed"]["receiving_yards"]["average_allowed"] == 35
     assert "not adjusted" in defense["note"]
