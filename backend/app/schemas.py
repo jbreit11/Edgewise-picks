@@ -213,6 +213,8 @@ class StraightBacktestSummary(BaseModel):
     losses: int
     pushes: int
     win_rate_percent: float
+    win_rate_95_ci_low_percent: float
+    win_rate_95_ci_high_percent: float
     total_staked: float
     net_profit: float
     roi_percent: float
