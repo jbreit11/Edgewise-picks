@@ -8,7 +8,8 @@ type Game = {
   away: { name: string; abbreviation: string; score?: string };
   status: string;
 };
-type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };\ntype QuoteComparison = { key: string; market: string; line: number | null; best: { selection: string; bookmaker: string; odds: number }[]; noVig: { bookmaker: string; selections: { selection: string; probability: number }[]; overround: number }[] };
+type Quote = { market_type: string; market_name: string; selection: string; line_value: number | null; odds_american: number; bookmaker: string };
+type QuoteComparison = { key: string; market: string; line: number | null; best: { selection: string; bookmaker: string; odds: number }[]; noVig: { bookmaker: string; selections: { selection: string; probability: number }[]; overround: number }[] };
 type QualityRow = { sport: string; source: string; metric: string; observations: number; newest_observed_at: string; age_seconds: number; freshness_limit_seconds: number; freshness: 'fresh'|'stale'; used_default_freshness_policy: boolean };
 type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
