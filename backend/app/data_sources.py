@@ -348,6 +348,75 @@ def ncaa_basketball_data(resource: str, date_value: str | None = None, season: i
     }
 
 
+
+def _ncaa_game_record(item: dict) -> dict:
+    """Handle both nested and flat game objects returned by NCAA.com wrappers."""
+    if isinstance(item.get("game"), dict):
+        return {**item, **item["game"]}
+    return item
+
+
+def normalize_ncaab_scoreboard(payload: dict, observed_at: str | None = None) -> list[dict]:
+    """Normalize NCAA men's D-I scoreboard games to shared event/team observations."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    games = payload.get("games") or payload.get("scoreboard", {}).get("games") or []
+    rows = []
+    for item in games:
+        if not isinstance(item, dict):
+            continue
+        game = _ncaa_game_record(item)
+        game_id = game.get("gameID") or game.get("gameId") or game.get("id")
+        if game_id is None:
+            continue
+        event_key = f"ncaab:{game_id}"
+        start = game.get("startDate") or game.get("startTime") or game.get("startDateTime")
+        status = game.get("gameState") or game.get("gameStatus") or game.get("status") or "scheduled"
+        if isinstance(status, dict):
+            status = status.get("state") or status.get("description") or str(status)
+        teams = []
+        for side in ("away", "home"):
+            team = game.get(side) or game.get(f"{side}Team") or {}
+            if not isinstance(team, dict):
+                team = {}
+            names = team.get("names") or team.get("name") or {}
+            if isinstance(names, dict):
+                name = names.get("full") or names.get("short") or names.get("char6") or names.get("default") or ""
+            else:
+                name = str(names or "")
+            team_id = team.get("teamId") or team.get("id") or team.get("sixTeam") or team.get("teamCode") or name
+            score = team.get("score")
+            teams.append((side, str(team_id or name), str(name or team_id or "Unknown"), score))
+        away, home = teams
+        rows.append({
+            "sport": "ncaab", "league": "NCAA Men's Division I",
+            "event_key": event_key, "event_start_at": start,
+            "entity_type": "event", "entity_id": str(game_id),
+            "entity_name": f"{away[2]} at {home[2]}",
+            "metric": "game_status", "value_number": None,
+            "value_text": str(status), "unit": "", "source": "ncaa_api",
+            "source_record_id": f"{event_key}:status",
+            "observed_at": timestamp, "context": {"game_id": str(game_id)},
+        })
+        for side, team_id, team_name, score in teams:
+            if not team_id or score in (None, ""):
+                continue
+            try:
+                numeric_score = float(score)
+            except (TypeError, ValueError):
+                continue
+            rows.append({
+                "sport": "ncaab", "league": "NCAA Men's Division I",
+                "event_key": event_key, "event_start_at": start,
+                "entity_type": "team", "entity_id": team_id,
+                "entity_name": team_name, "metric": f"{side}_score",
+                "value_number": numeric_score, "value_text": None,
+                "unit": "points", "source": "ncaa_api",
+                "source_record_id": f"{event_key}:{side}_score",
+                "observed_at": timestamp,
+                "context": {"side": side, "game_status": str(status)},
+            })
+    return rows
+
 def nhl_data(resource: str, date_value: str | None = None, game_id: int | None = None,
              team: str | None = None, player_id: int | None = None) -> dict:
     """Fetch NHL scores, schedules, standings, rosters, game details and leaders."""
