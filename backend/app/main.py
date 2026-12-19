@@ -1298,6 +1298,10 @@ def refresh_priority_sports_data(
             result = nhl_data(resource, date_value, game_id, team, player_id)
             if resource == "score":
                 observations = normalize_nhl_scoreboard(result["data"], result["checked_at"])
+            elif resource == "boxscore":
+                if not game_id:
+                    raise ValueError("NHL boxscore refresh requires game_id.")
+                observations = normalize_nhl_boxscore(result["data"], game_id, result["checked_at"])
             elif resource == "roster":
                 if not team:
                     raise ValueError("NHL roster refresh requires a three-letter team abbreviation.")
