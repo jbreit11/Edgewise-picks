@@ -453,6 +453,8 @@ def test_straight_backtest_reports_fixed_tier_stake_results(monkeypatch):
     assert tiers["Strong"]["net_profit"] == -1.82
     assert tiers["Elite"]["net_profit"] == -2.73
     assert tiers["Lean"]["win_rate_percent"] == 50
+    assert response.json()["win_rate_95_ci_low_percent"] == pytest.approx(9.45, abs=0.02)
+    assert response.json()["win_rate_95_ci_high_percent"] == pytest.approx(90.55, abs=0.02)
 
 
 def test_parlay_backtest_excludes_pushes_from_roi_stake_denominator(monkeypatch):
