@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_ncaab_scoreboard, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -486,7 +486,7 @@ def get_priority_sports_data(
 
 @app.post("/api/data/pro/{sport}/{resource}/refresh")
 def refresh_priority_sports_data(
-    sport: str = Path(pattern="^(nfl|nhl)$"),
+    sport: str = Path(pattern="^(nfl|ncaab|nhl)$"),
     resource: str = Path(min_length=3, max_length=30),
     date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
     season: int | None = Query(default=None, ge=2001, le=2100),
@@ -506,6 +506,11 @@ def refresh_priority_sports_data(
         if sport == "nfl":
             result = nflverse_data(resource, season)
             observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
+        elif sport == "ncaab":
+            if resource != "scoreboard":
+                raise ValueError("Only NCAAB scoreboard refresh is currently normalized for storage.")
+            result = ncaa_basketball_data(resource, date_value, season, game_id)
+            observations = normalize_ncaab_scoreboard(result["data"], result["checked_at"])
         else:
             result = nhl_data(resource, date_value, game_id, team, player_id)
             if resource != "score":
