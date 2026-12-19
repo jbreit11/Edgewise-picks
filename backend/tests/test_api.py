@@ -3664,7 +3664,7 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
             source="nflverse", source_record_id="target-player-game",
             event_key="nfl:game-2026-05", observed_at=base,
             context={"stat_scope":"game", "opponent_team_id":"DEF",
-                     "opponent_team":"Defense", "position":"WR"},
+                     "opponent_team":"Defense", "position":"FB"},
         ))
         db.commit()
 
@@ -3679,6 +3679,6 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     te = next(item for item in defense["positions"] if item["position"] == "TE")
     assert wr["production_allowed"]["receiving_yards"]["games"] == 2
     assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 112.5
-    assert wr["production_allowed"]["receptions"]["average_allowed"] == 4.5
+    assert wr["production_allowed"]["receptions"]["average_allowed"] == 9
     assert te["production_allowed"]["receiving_yards"]["average_allowed"] == 35
     assert "not adjusted" in defense["note"]
