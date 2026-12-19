@@ -1542,15 +1542,38 @@ def get_player_prop_baseline(
             "WR": {"receptions", "receiving_yards", "receiving_tds", "targets"},
             "TE": {"receptions", "receiving_yards", "receiving_tds", "targets"},
         }
+        # Deduplicate provider snapshots in SQL before applying the safety cap.
+        # Otherwise a busy feed can let repeated rows from a few games crowd
+        # older unique games out of the position-defense sample.
+        latest_position_observations = select(
+            DataObservation.id.label("observation_id"),
+            func.row_number().over(
+                partition_by=(
+                    DataObservation.event_key,
+                    DataObservation.context["opponent_team_id"].as_string(),
+                    DataObservation.context["position"].as_string(),
+                    DataObservation.metric,
+                    DataObservation.entity_id,
+                ),
+                order_by=(DataObservation.observed_at.desc(), DataObservation.id.desc()),
+            ).label("row_number"),
+        ).where(
+            DataObservation.sport == "nfl",
+            DataObservation.entity_type == "player",
+            DataObservation.source == "nflverse",
+            DataObservation.metric.in_(set().union(*position_metrics.values())),
+            DataObservation.context["stat_scope"].as_string() == "game",
+            DataObservation.context["opponent_team_id"].as_string().in_(opponent_ids),
+            DataObservation.event_key.is_not(None),
+            DataObservation.value_number.is_not(None),
+        ).subquery()
         player_rows = db.execute(
-            select(DataObservation).where(
-                DataObservation.sport == "nfl",
-                DataObservation.entity_type == "player",
-                DataObservation.source == "nflverse",
-                DataObservation.metric.in_(set().union(*position_metrics.values())),
-                DataObservation.context["stat_scope"].as_string() == "game",
-                DataObservation.context["opponent_team_id"].as_string().in_(opponent_ids),
-            ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(30000)
+            select(DataObservation)
+            .join(latest_position_observations,
+                  DataObservation.id == latest_position_observations.c.observation_id)
+            .where(latest_position_observations.c.row_number == 1)
+            .order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
+            .limit(30000)
         ).scalars().all()
         # (defense, position, metric, event, player) -> latest observation
         latest_player_values = {}
