@@ -1713,6 +1713,13 @@ def get_player_prop_baseline(
             "unweighted_average": round(sum(values) / len(values), 3),
             "last_5_average": round(sum(values[:5]) / min(len(values), 5), 3),
             "weighted_standard_deviation": round(math.sqrt(weighted_variance), 3),
+            "line_gap": round(weighted_average - line, 3),
+            "line_distance_in_standard_deviations": (
+                round((weighted_average - line) / math.sqrt(weighted_variance), 3)
+                if weighted_variance > 0 else None
+            ),
+            "one_sd_lower": round(weighted_average - math.sqrt(weighted_variance), 3),
+            "one_sd_upper": round(weighted_average + math.sqrt(weighted_variance), 3),
             "recency_decay": 0.85,
             "minimum_sample_gate": 8,
             "note": "Recency-weighted historical baseline only. Rates are weighted sample frequencies, not calibrated future probabilities; no opponent, workload, injury, pace, or market adjustment is applied.",
