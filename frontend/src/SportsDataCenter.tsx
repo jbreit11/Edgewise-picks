@@ -99,6 +99,40 @@ const LEAGUES: League[] = [
   {sport:'soccer',code:'afc.champions',label:'AFC Champions League Elite',group:'International soccer'},
 ];
 
+function impliedProbability(odds: number): number {
+  return odds > 0 ? 100 / (odds + 100) : Math.abs(odds) / (Math.abs(odds) + 100);
+}
+function compareQuotes(quotes: Quote[]): QuoteComparison[] {
+  const grouped = new Map<string, Quote[]>();
+  for (const quote of quotes) {
+    const line = quote.market_type === 'spread' && quote.line_value != null ? Math.abs(quote.line_value) : quote.line_value;
+    const key = [quote.market_type, quote.market_name, line ?? ''].join('|');
+    grouped.set(key, [...(grouped.get(key) || []), quote]);
+  }
+  return [...grouped.entries()].map(([key, rows]) => {
+    const selections = new Map<string, Quote[]>();
+    rows.forEach(row => selections.set(row.selection, [...(selections.get(row.selection) || []), row]));
+    const best = [...selections.entries()].map(([selection, offers]) => {
+      const chosen = offers.reduce((a, b) => impliedProbability(a.odds_american) < impliedProbability(b.odds_american) ? a : b);
+      return {selection, bookmaker: chosen.bookmaker, odds: chosen.odds_american};
+    });
+    const books = new Map<string, Quote[]>();
+    rows.forEach(row => books.set(row.bookmaker, [...(books.get(row.bookmaker) || []), row]));
+    const noVig = [...books.entries()].flatMap(([bookmaker, offers]) => {
+      const unique = new Map<string, Quote>();
+      offers.forEach(offer => unique.set(offer.selection, offer));
+      const outcomes = [...unique.values()];
+      if (outcomes.length < 2) return [];
+      const raw = outcomes.map(row => impliedProbability(row.odds_american));
+      const total = raw.reduce((sum, value) => sum + value, 0);
+      return [{bookmaker, selections: outcomes.map((row, index) => ({
+        selection: row.selection, probability: raw[index] / total * 100,
+      })), overround: (total - 1) * 100}];
+    });
+    return {key, market: rows[0].market_name, line: rows[0].line_value, best, noVig};
+  });
+}
+
 function availablePropMetrics(player: PlayerProfile): string[] {
   const workloadOnly = new Set([
     'snap_pct', 'defense_snap_pct', 'special_teams_snap_pct',
