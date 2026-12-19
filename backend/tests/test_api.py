@@ -3267,3 +3267,72 @@ def test_mlb_game_log_refresh_crosswalks_game_pks_to_espn_odds_ids(monkeypatch):
     assert aliased.context["stat_scope"] == "game"
     assert aliased.context["event_key_alias_of"] == "mlb:778899"
     db.close()
+
+
+def test_espn_ncaab_boxscore_normalizer_creates_game_scoped_player_observations():
+    payload = {
+        "header": {"competitions": [{"date": "2026-12-18T23:00:00Z"}]},
+        "boxscore": {"players": [{
+            "team": {"id": "150", "displayName": "Example State"},
+            "statistics": [{
+                "name": "traditional", "keys": ["MIN", "FG", "3PT", "FT", "REB", "AST", "PTS"],
+                "labels": ["MIN", "FG", "3PT", "FT", "REB", "AST", "PTS"],
+                "athletes": [{
+                    "athlete": {"id": "9001", "displayName": "Jordan Example"},
+                    "stats": ["32:15", "8-14", "3-6", "4-4", "7", "5", "23"],
+                }],
+            }],
+        }]},
+    }
+    rows = data_sources.normalize_espn_ncaab_boxscore(
+        payload, "401777001", "2026-12-19T01:00:00+00:00"
+    )
+    stats = {row["metric"]: row for row in rows}
+    assert stats["pts"]["value_number"] == 23
+    assert stats["reb"]["value_number"] == 7
+    assert stats["ast"]["value_number"] == 5
+    assert stats["min"]["value_number"] == pytest.approx(32.25)
+    assert all(row["context"]["stat_scope"] == "game" for row in rows)
+    assert all(row["event_key"] == "espn:basketball:mens-college-basketball:401777001" for row in rows)
+    assert all(row["entity_id"] == "9001" for row in rows)
+
+
+def test_ncaab_boxscore_refresh_fetches_only_live_or_final_events_and_persists_players(monkeypatch):
+    from app.models import DataObservation
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    events = {"events": [
+        {"id": "401777001", "competitions": [{"status": {"type": {"name": "STATUS_FINAL", "completed": True}}}]},
+        {"id": "401777002", "competitions": [{"status": {"type": {"name": "STATUS_SCHEDULED", "completed": False}}}]},
+    ]}
+    summary = {"header": {"competitions": [{"date": "2026-12-18T23:00:00Z"}]},
+               "boxscore": {"players": [{
+                   "team": {"id": "150", "displayName": "Example State"},
+                   "statistics": [{"keys": ["PTS", "REB"], "labels": ["PTS", "REB"],
+                       "athletes": [{"athlete": {"id": "9001", "displayName": "Jordan Example"},
+                                     "stats": ["23", "7"]}]}],
+               }]}}
+    calls = []
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda *args: {
+        "provider": "espn_public_data", "checked_at": "2026-12-19T01:00:00+00:00",
+        "source_url": "https://example.test/scoreboard", "data": events,
+    })
+    def fake_summary(event_id):
+        calls.append(event_id)
+        return {"provider": "espn_public_data", "checked_at": "2026-12-19T01:05:00+00:00",
+                "source_url": f"https://example.test/{event_id}", "data": summary}
+    monkeypatch.setattr(main_module, "espn_ncaab_event_summary", fake_summary)
+    response = client.post(
+        "/api/data/pro/ncaab/boxscores/refresh?date=2026-12-18",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert calls == ["401777001"]
+    assert response.json()["observations_inserted"] == 2
+    saved = client.get("/api/data/observations", params={
+        "sport": "ncaab", "event_key": "espn:basketball:mens-college-basketball:401777001",
+        "entity_type": "player",
+    })
+    assert saved.status_code == 200
+    assert len(saved.json()) == 2
+    assert all(row["context"]["stat_scope"] == "game" for row in saved.json())
+
