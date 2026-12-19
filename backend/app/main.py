@@ -1658,6 +1658,9 @@ def settle_market_history(
                     result = "win" if home.value_number > away.value_number else "loss" if home.value_number < away.value_number else "push"
                 elif selection_key in away_keys:
                     result = "win" if away.value_number > home.value_number else "loss" if away.value_number < home.value_number else "push"
+                elif selection_key in {"draw", "tie"}:
+                    # In three-way soccer moneylines, a draw is its own outcome, not a push.
+                    result = "win" if home.value_number == away.value_number else "loss"
                 else:
                     continue
             elif market == "spread":
