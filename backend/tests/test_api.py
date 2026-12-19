@@ -2066,3 +2066,28 @@ def test_sportapi_refresh_is_protected_and_persists_rows(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["observations_inserted"] == 3
+
+
+def test_league_edge_scan_requires_positive_chronological_holdout_to_promote_candidate():
+    from app.models import HistoricalMarketOutcome
+    db = TestingSessionLocal()
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    for index in range(100):
+        db.add(HistoricalMarketOutcome(
+            event_key=f"holdout-candidate-{index}", sport="nhl", league="SHL",
+            event_start_at=start + timedelta(days=index), market_type="moneyline",
+            market_name="Match Winner", selection="Home", line_value=None,
+            odds_american=120, result="win" if index % 5 else "loss",
+            bookmaker="TestBook", is_closing_line=True,
+        ))
+    db.commit()
+    db.close()
+    response = client.get("/api/backtest/league-edge-scan", params={"sport": "nhl", "min_bets": 100})
+    assert response.status_code == 200
+    segment = response.json()["segments"][0]
+    assert segment["training"]["bets_tested"] == 70
+    assert segment["holdout"]["bets_tested"] == 30
+    assert segment["holdout_gate_passed"] is True
+    assert segment["holdout"]["roi_percent"] > 0
+    assert segment["candidate_for_replication"] is True
+    assert segment["validation_status"] == "positive_holdout_needs_replication"
