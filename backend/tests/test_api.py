@@ -2498,3 +2498,32 @@ def test_espn_soccer_catalog_includes_more_international_and_lower_divisions():
     }
     assert expected.issubset(set(data_sources.ESPN_SOCCER_LEAGUES))
     assert data_sources.ESPN_SOCCER_LEAGUES["sco.4"] == "Scotland League Two"
+
+
+def test_espn_spread_normalizer_uses_favorite_flags_when_details_use_abbreviations():
+    payload = {"items": [{
+        "provider": {"name": "Example Book"},
+        "details": "CHI", "spread": 4.5,
+        "homeTeamOdds": {"spreadOdds": -110, "favorite": False},
+        "awayTeamOdds": {"spreadOdds": -110, "favorite": True},
+    }]}
+    rows = data_sources.normalize_espn_odds(
+        payload, "nfl", "401123999", home_team="Green Bay Packers",
+        away_team="Chicago Bears",
+    )
+    spreads = {row["selection"]: row["line_value"] for row in rows if row["market_type"] == "spread"}
+    assert spreads == {"Green Bay Packers": 4.5, "Chicago Bears": -4.5}
+
+
+def test_espn_spread_normalizer_does_not_guess_favorite_when_team_cannot_be_matched():
+    payload = {"items": [{
+        "provider": {"name": "Example Book"},
+        "details": "CHI -4.5", "spread": 4.5,
+        "homeTeamOdds": {"spreadOdds": -110},
+        "awayTeamOdds": {"spreadOdds": -110},
+    }]}
+    rows = data_sources.normalize_espn_odds(
+        payload, "nfl", "401123998", home_team="Green Bay Packers",
+        away_team="New York Jets",
+    )
+    assert not [row for row in rows if row["market_type"] == "spread"]
