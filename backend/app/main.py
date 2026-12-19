@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, scoreboard, sportscore_data
 from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .schemas import (
     BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
@@ -94,6 +94,22 @@ def get_free_scoreboard(
             raise HTTPException(status_code=422, detail="Date must use YYYY-MM-DD format.")
     try:
         return scoreboard(sport, date_value)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/data/weather")
+def get_event_weather(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+    event_date: str = Query(alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    event_hour: int | None = Query(default=None, ge=0, le=23),
+):
+    """Fetch forecast or historical hourly weather for a venue coordinate."""
+    try:
+        return event_weather(latitude, longitude, event_date, event_hour)
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
