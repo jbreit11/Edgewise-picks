@@ -1479,6 +1479,53 @@ def test_priority_sports_route_rejects_unknown_sport():
     assert response.status_code == 422
 
 
+def test_nfl_snap_count_refresh_maps_pfr_ids_to_gsis_and_attaches_game_context(monkeypatch):
+    from app.models import DataObservation
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    def fake_nflverse(resource, season):
+        rows = {
+            "snap_counts": [{
+                "pfr_player_id": "pfr-123", "player": "Example Receiver", "position": "WR",
+                "team": "GB", "opponent": "CHI", "season": "2026", "week": "16",
+                "game_id": "2026_16_GB_CHI", "offense_snaps": "58", "offense_pct": "0.91",
+            }],
+            "rosters": [{"pfr_id": "pfr-123", "gsis_id": "gsis-123"}],
+            "schedules": [{
+                "game_id": "2026_16_GB_CHI", "gameday": "2026-12-19",
+                "away_team": "GB", "home_team": "CHI",
+            }],
+        }
+        return {"checked_at": "2026-12-20T04:00:00+00:00", "data": rows.get(resource, [])}
+    monkeypatch.setattr(main_module, "nflverse_data", fake_nflverse)
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
+        "data": {"events": [{
+            "id": "401777778", "date": "2026-12-19T18:00:00Z",
+            "competitions": [{"competitors": [
+                {"homeAway": "away", "team": {"abbreviation": "GB"}},
+                {"homeAway": "home", "team": {"abbreviation": "CHI"}},
+            ]}],
+        }]},
+    })
+    response = client.post(
+        "/api/data/pro/nfl/snap_counts/refresh?season=2026",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    db = TestingSessionLocal()
+    snap = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:football:NFL:401777778",
+        DataObservation.entity_id == "gsis-123",
+        DataObservation.metric == "snap_pct",
+    ).first()
+    assert snap is not None
+    assert snap.value_number == pytest.approx(0.91)
+    assert snap.context["pfr_player_id"] == "pfr-123"
+    assert snap.context["opponent_team"] == "CHI"
+    assert snap.context["home_away"] == "away"
+    assert snap.event_start_at is not None
+    db.close()
+
+
 def test_nfl_snap_counts_normalize_player_workload_metrics():
     rows = data_sources.normalize_nfl_rows("snap_counts", [{
         "pfr_player_id": "pfr-123", "player": "Example Receiver", "position": "WR",
