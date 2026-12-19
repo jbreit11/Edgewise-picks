@@ -629,13 +629,14 @@ def nflverse_data(resource: str, season: int | None = None) -> dict:
     resource_paths = {
         "schedules": "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
         "player_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_{season}.csv",
+        "snap_counts": f"https://github.com/nflverse/nflverse-data/releases/download/snap_counts/snap_counts_{season}.csv",
         "team_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_team/stats_team_week_{season}.csv",
         "injuries": f"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_{season}.csv",
         "depth_charts": f"https://github.com/nflverse/nflverse-data/releases/download/depth_charts/depth_charts_{season}.csv",
         "rosters": f"https://github.com/nflverse/nflverse-data/releases/download/rosters/roster_{season}.csv",
     }
     if resource not in resource_paths:
-        raise ValueError("NFL resource must be schedules, player_stats, team_stats, injuries, depth_charts, or rosters.")
+        raise ValueError("NFL resource must be schedules, player_stats, snap_counts, team_stats, injuries, depth_charts, or rosters.")
     if resource != "schedules" and (season is None or season < 2001 or season > 2100):
         raise ValueError("A valid season is required for this NFL resource.")
     url = resource_paths[resource]
@@ -733,13 +734,13 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                             "home_away": side},
                     })
             continue
-        player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
-        player_name = str(row.get("full_name") or row.get("player_name") or row.get("player_display_name") or "")
+        player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("pfr_player_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
+        player_name = str(row.get("full_name") or row.get("player_name") or row.get("player_display_name") or row.get("player") or "")
         team = row.get("team") or row.get("recent_team") or ""
         base_context = {
             "season": season, "week": week, "team": team,
-            "opponent_team": row.get("opponent_team") or row.get("opp"),
-            "opponent_team_id": row.get("opponent_team") or row.get("opp"),
+            "opponent_team": row.get("opponent_team") or row.get("opp") or row.get("opponent"),
+            "opponent_team_id": row.get("opponent_team") or row.get("opp") or row.get("opponent"),
             "home_away": row.get("home_away") or row.get("game_location"),
             "position": row.get("position"),
             "game_id": str(game_id) if game_id else None,
@@ -801,8 +802,18 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "source": "nflverse", "source_record_id": f"{team_id}:{season}:{week}:{metric}",
                     "observed_at": timestamp, "context": base_context,
                 })
-        elif resource == "player_stats":
-            excluded = {"season", "week", "player_id", "gsis_id", "pfr_id", "team", "recent_team", "position", "player_name", "player_display_name", "full_name", "opponent_team", "game_id", "season_type", "player_jersey_number"}
+        elif resource in {"player_stats", "snap_counts"}:
+            snap_metrics = {
+                "offense_snaps": "offense_snaps", "offense_pct": "snap_pct",
+                "defense_snaps": "defense_snaps", "defense_pct": "defense_snap_pct",
+                "st_snaps": "special_teams_snaps", "st_pct": "special_teams_snap_pct",
+            }
+            excluded = {"season", "week", "player_id", "gsis_id", "pfr_id", "pfr_player_id",
+                        "team", "recent_team", "position", "player_name", "player_display_name",
+                        "full_name", "player", "opponent_team", "opp", "opponent", "game_id",
+                        "season_type", "player_jersey_number"}
+            if resource == "snap_counts":
+                excluded.update(set(row) - set(snap_metrics))
             for metric, raw in row.items():
                 if metric in excluded or raw in (None, ""):
                     continue
@@ -816,8 +827,10 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "sport": "nfl", "league": "NFL",
                     "event_key": f"nfl:{game_id}" if game_id else "",
                     "event_start_at": None, "entity_type": "player", "entity_id": player_id,
-                    "entity_name": player_name, "metric": metric,
-                    "value_number": number, "value_text": None, "unit": "",
+                    "entity_name": player_name,
+                    "metric": snap_metrics.get(metric, metric) if resource == "snap_counts" else metric,
+                    "value_number": number, "value_text": None,
+                    "unit": "percent" if metric.endswith("_pct") else "snaps" if metric.endswith("_snaps") else "",
                     "source": "nflverse",
                     "source_record_id": f"{player_id}:{f'nfl:{game_id}' if game_id else season}:{week}:{metric}",
                     "observed_at": timestamp,
