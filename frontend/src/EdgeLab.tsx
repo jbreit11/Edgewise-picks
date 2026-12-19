@@ -35,8 +35,13 @@ export default function EdgeLab() {
 
   const candidates = useMemo(() => result?.segments.filter(item => item.candidate_for_replication) ?? [], [result]);
   async function runScan() {
+    setError('');
+    if (startDate && endDate && endDate < startDate) {
+      setError('End date must be on or after the start date.');
+      return;
+    }
     if (!API_BASE) { setError('The Edgewise analysis server is not connected yet. This screen is ready, but a hosted backend URL is required before historical scans can run.'); return; }
-    setLoading(true); setError(''); setResult(null);
+    setLoading(true); setResult(null);
     try {
       const params = new URLSearchParams({ min_bets: minBets, stake: '10' });
       if (includeSnapshots) params.set('include_pre_event_snapshots', 'true');
