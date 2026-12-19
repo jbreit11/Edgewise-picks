@@ -1103,6 +1103,28 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     event_key = f"espn:ncaab:mens-college-basketball:{event_id}"
     boxscore = payload.get("boxscore") or {}
+    header = payload.get("header") or {}
+    competition = (header.get("competitions") or [{}])[0] if isinstance(header, dict) else {}
+    competitors = competition.get("competitors") or [] if isinstance(competition, dict) else []
+    competitor_context = {}
+    for competitor in competitors:
+        if not isinstance(competitor, dict):
+            continue
+        competitor_team = competitor.get("team") or {}
+        competitor_id = str(competitor.get("id") or competitor_team.get("id") or "")
+        if not competitor_id:
+            continue
+        opponent = next((
+            item for item in competitors
+            if isinstance(item, dict)
+            and str(item.get("id") or (item.get("team") or {}).get("id") or "") != competitor_id
+        ), None)
+        opponent_team = (opponent or {}).get("team") or {}
+        competitor_context[competitor_id] = {
+            "home_away": competitor.get("homeAway"),
+            "opponent_team_id": str((opponent or {}).get("id") or opponent_team.get("id") or "") or None,
+            "opponent_team": str(opponent_team.get("displayName") or opponent_team.get("name") or (opponent or {}).get("displayName") or "") or None,
+        }
     output = []
     for team_block in boxscore.get("players", []) if isinstance(boxscore, dict) else []:
         if not isinstance(team_block, dict):
@@ -1110,6 +1132,14 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
         team = team_block.get("team") or {}
         team_id = str(team.get("id") or team.get("abbreviation") or team.get("displayName") or "")
         team_name = str(team.get("displayName") or team.get("name") or team_id)
+        team_context = competitor_context.get(team_id, {})
+        player_context = {
+            "stat_scope": "game", "game_id": str(event_id),
+            "team_id": team_id, "team": team_name,
+            "home_away": team_context.get("home_away"),
+            "opponent_team_id": team_context.get("opponent_team_id"),
+            "opponent_team": team_context.get("opponent_team"),
+        }
         for group in team_block.get("statistics", []) or []:
             if not isinstance(group, dict):
                 continue
@@ -1155,8 +1185,7 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
                                 "source": "espn_public_data",
                                 "source_record_id": f"{event_key}:{player_id}:{split_metric}:{timestamp}"[:180],
                                 "observed_at": timestamp,
-                                "context": {"stat_scope": "game", "game_id": str(event_id),
-                                            "team_id": team_id, "team": team_name,
+                                "context": {**player_context,
                                             "stat_group": group.get("name") or group.get("displayName")},
                             })
                         continue
@@ -1182,8 +1211,7 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
                         "source": "espn_public_data",
                         "source_record_id": f"{event_key}:{player_id}:{metric}:{timestamp}"[:180],
                         "observed_at": timestamp,
-                        "context": {"stat_scope": "game", "game_id": str(event_id),
-                                    "team_id": team_id, "team": team_name,
+                        "context": {**player_context,
                                     "stat_group": group.get("name") or group.get("displayName")},
                     })
     return output
