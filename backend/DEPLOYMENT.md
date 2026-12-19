@@ -4,12 +4,20 @@ The API is packaged in the included Dockerfile and listens on the port supplied 
 
 ## Required production settings
 - `DATABASE_URL`: use a managed PostgreSQL connection string. Do not rely on the container's local SQLite file for production data because container filesystems may be temporary.
-- `FRONTEND_ORIGINS`: comma-separated exact browser origins allowed to call the API. The default includes the published GitHub Pages origin and localhost for development.
+- `FRONTEND_ORIGINS`: comma-separated exact browser origins allowed to call the API. Set this to the published app origin.
+- `HISTORICAL_IMPORT_KEY`: a long random secret required by the historical data import endpoint. Keep it only in the hosting provider's secret settings; never put it in the frontend or GitHub source.
+
+## Historical moneyline backtesting foundation
+- `POST /api/backtest/historical/import` accepts up to 5,000 licensed historical outcome/odds rows per batch and requires the `X-Import-Key` header.
+- Store one row per event side, including the American closing price and final result (`win`, `loss`, or `push`). Include sport, league, event identifier, event start, and bookmaker.
+- `GET /api/backtest/moneyline-parlays` evaluates historical same-day combinations by category, leg count, date range, optional sport, and stake. It reports wins, losses, pushes, win rate, total staked, net profit, and ROI.
+- Backtests are capped at 50,000 combinations per request. The API only evaluates rows marked as closing lines.
+- A historical import is not included in the repository: we still need to select a data vendor and license a suitable historical odds/results dataset. Results are only as complete and trustworthy as that source's coverage, timestamps, and bookmaker data.
 
 ## Before connecting the mobile app
 1. Deploy this folder as a Docker web service.
 2. Attach a persistent managed PostgreSQL database and set `DATABASE_URL`.
-3. Set `FRONTEND_ORIGINS` to the exact published app origin.
+3. Set `FRONTEND_ORIGINS` and `HISTORICAL_IMPORT_KEY` in the hosting provider's secret settings.
 4. Confirm `/health` returns `{"status":"ok","service":"edgewise-api"}`.
 5. Only then configure the frontend API address and migrate existing local picks.
 
