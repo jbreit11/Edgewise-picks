@@ -93,6 +93,17 @@ PROVIDERS = [
         "url": "https://api-web.nhle.com/v1",
     },
     {
+        "id": "espn_public_data",
+        "name": "ESPN public scoreboard and odds endpoints",
+        "sports": ["nfl", "ncaab", "nhl", "mlb"],
+        "data": ["scoreboards", "schedules", "scores", "moneylines", "spreads", "totals", "game_summaries"],
+        "access": "Public endpoints currently accessible without an API key",
+        "freshness": "Scores and odds update as ESPN publishes them; no service-level guarantee",
+        "limitations": "Undocumented endpoints, not an official supported developer API or guaranteed commercial data license. Coverage/bookmakers/markets vary by event; verify terms before monetization.",
+        "kind": "public_web_api",
+        "url": "https://site.api.espn.com",
+    },
+    {
         "id": "statsbomb_open_data",
         "name": "StatsBomb Open Data",
         "sports": ["soccer"],
@@ -122,6 +133,161 @@ def _get_json(url: str, timeout: float = 8.0) -> Any:
     except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ProviderError("Provider could not be reached or returned invalid JSON.") from exc
 
+
+
+ESPN_LEAGUES = {
+    "nfl": ("football", "nfl"),
+    "ncaab": ("basketball", "mens-college-basketball"),
+    "nhl": ("hockey", "nhl"),
+    "mlb": ("baseball", "mlb"),
+}
+
+
+def espn_scoreboard(sport: str, date_value: str | None = None) -> dict:
+    """Fetch ESPN's public scoreboard for an in-season priority sport."""
+    if sport not in ESPN_LEAGUES:
+        raise ValueError("ESPN scoreboard sport must be nfl, ncaab, nhl or mlb.")
+    espn_sport, league = ESPN_LEAGUES[sport]
+    params = f"?dates={date_value.replace('-', '')}" if date_value else ""
+    url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_sport}/{league}/scoreboard{params}"
+    payload = _get_json(url)
+    return {
+        "provider": "espn_public_data", "sport": sport, "league": league,
+        "checked_at": datetime.now(timezone.utc).isoformat(), "source_url": url,
+        "attribution_required": True, "data": payload,
+        "note": "Undocumented public ESPN endpoint. Event coverage, odds availability and reuse rights are not guaranteed.",
+    }
+
+
+def espn_event_odds(sport: str, event_id: str) -> dict:
+    """Fetch current odds items for one ESPN event; dereference provider records when needed."""
+    if sport not in ESPN_LEAGUES:
+        raise ValueError("ESPN odds sport must be nfl, ncaab, nhl or mlb.")
+    if not event_id.isdigit():
+        raise ValueError("ESPN event id must contain digits only.")
+    espn_sport, league = ESPN_LEAGUES[sport]
+    url = (
+        f"https://sports.core.api.espn.com/v2/sports/{espn_sport}/leagues/{league}"
+        f"/events/{event_id}/competitions/{event_id}/odds"
+    )
+    payload = _get_json(url)
+    items = payload.get("items", []) if isinstance(payload, dict) else []
+    resolved = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        provider = item.get("provider") or {}
+        if item.get("$ref") and not provider.get("name"):
+            ref_url = item["$ref"].replace("http://", "https://", 1)
+            try:
+                item = _get_json(ref_url)
+            except ProviderError:
+                continue
+        resolved.append(item)
+    return {
+        "provider": "espn_public_data", "sport": sport, "event_id": event_id,
+        "checked_at": datetime.now(timezone.utc).isoformat(), "source_url": url,
+        "attribution_required": True, "data": {"items": resolved},
+        "note": "ESPN odds are a public, undocumented benchmark feed. A game may have no posted lines, and bookmaker/market coverage varies.",
+    }
+
+
+def _american_price(value) -> int | None:
+    if value in (None, "") or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or not number.is_integer():
+        return None
+    price = int(number)
+    return price if price != 0 and 100 <= abs(price) <= 100000 else None
+
+
+def normalize_espn_odds(payload: dict, sport: str, event_id: str,
+                        home_team: str = "Home", away_team: str = "Away",
+                        event_start_at: str | None = None,
+                        observed_at: str | None = None) -> list[dict]:
+    """Convert supported ESPN moneyline, spread and total quotes into standard rows."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    items = payload.get("items", []) if isinstance(payload, dict) else []
+    event_key = f"espn:{sport}:{event_id}"
+    rows = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        provider = item.get("provider") or {}
+        bookmaker = str(provider.get("name") or "ESPN odds provider")
+        home_odds = item.get("homeTeamOdds") or {}
+        away_odds = item.get("awayTeamOdds") or {}
+        home_price = _american_price(home_odds.get("moneyLine"))
+        away_price = _american_price(away_odds.get("moneyLine"))
+        if home_price is not None:
+            rows.append(_espn_odds_row(
+                sport, event_key, event_start_at, "moneyline", "Moneyline",
+                home_team, None, home_price, bookmaker, timestamp,
+            ))
+        if away_price is not None:
+            rows.append(_espn_odds_row(
+                sport, event_key, event_start_at, "moneyline", "Moneyline",
+                away_team, None, away_price, bookmaker, timestamp,
+            ))
+        spread_details = str(item.get("details") or "")
+        spread_match = re.search(r"^(.+?)\s+([+-]?\d+(?:\.\d+)?)$", spread_details.strip())
+        spread_value = item.get("spread")
+        if spread_match and spread_value is not None:
+            favored_label = spread_match.group(1).strip().lower()
+            favored_line = float(spread_match.group(2))
+            home_key, away_key = home_team.lower(), away_team.lower()
+            if home_key in favored_label or favored_label in home_key:
+                home_line, away_line = favored_line, -favored_line
+            elif away_key in favored_label or favored_label in away_key:
+                away_line, home_line = favored_line, -favored_line
+            else:
+                home_line = away_line = None
+            if home_line is not None:
+                for selection, line, price in (
+                    (home_team, home_line, _american_price(home_odds.get("spreadOdds"))),
+                    (away_team, away_line, _american_price(away_odds.get("spreadOdds"))),
+                ):
+                    if price is not None:
+                        rows.append(_espn_odds_row(
+                            sport, event_key, event_start_at, "spread", "Point Spread",
+                            selection, line, price, bookmaker, timestamp,
+                        ))
+        total = item.get("overUnder")
+        if total is not None:
+            try:
+                total_line = float(total)
+            except (TypeError, ValueError):
+                total_line = None
+            if total_line is not None and math.isfinite(total_line):
+                for selection, price in (
+                    ("Over", _american_price(item.get("overOdds"))),
+                    ("Under", _american_price(item.get("underOdds"))),
+                ):
+                    if price is not None:
+                        rows.append(_espn_odds_row(
+                            sport, event_key, event_start_at, "total", "Game Total",
+                            selection, total_line, price, bookmaker, timestamp,
+                        ))
+    return rows
+
+
+def _espn_odds_row(sport, event_key, event_start_at, market_type, market_name,
+                   selection, line_value, odds_american, bookmaker, observed_at):
+    safe_line = "none" if line_value is None else str(line_value)
+    source_id = f"{event_key}:{bookmaker}:{market_type}:{selection}:{safe_line}"
+    return {
+        "sport": sport, "league": ESPN_LEAGUES[sport][1], "event_key": event_key,
+        "event_start_at": event_start_at, "market_type": market_type,
+        "market_name": market_name, "selection": selection,
+        "line_value": line_value, "odds_american": odds_american,
+        "bookmaker": bookmaker, "source": "espn_public_data",
+        "source_record_id": source_id[:180], "snapshot_type": "update",
+        "observed_at": observed_at,
+    }
 
 def scoreboard(sport: str, date_value: str | None = None) -> dict:
     """Fetch a modest free scoreboard where a documented public endpoint exists."""
