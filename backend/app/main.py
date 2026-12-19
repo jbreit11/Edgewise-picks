@@ -1892,12 +1892,18 @@ def backtest_moneyline_parlays(
         statement = statement.where(HistoricalMoneylineOutcome.sport == sport)
     rows = list(db.scalars(statement.order_by(HistoricalMoneylineOutcome.event_start_at, HistoricalMoneylineOutcome.event_key)).all())
     grouped = {}
+    skipped_unknown_bookmaker = 0
     for row in rows:
+        # A parlay must use one identifiable sportsbook. Blank bookmaker names
+        # cannot establish that the legs were available from the same operator.
+        if not row.bookmaker or not row.bookmaker.strip():
+            skipped_unknown_bookmaker += 1
+            continue
         if category == "favorites" and row.odds_american >= 0:
             continue
         if category == "underdogs" and row.odds_american <= 0:
             continue
-        grouped.setdefault((row.event_start_at.date(), row.bookmaker), []).append(row)
+        grouped.setdefault((row.event_start_at.date(), row.bookmaker.strip()), []).append(row)
 
     tested = wins = losses = pushes = 0
     total_staked = net_profit = 0.0
@@ -1946,10 +1952,14 @@ def backtest_moneyline_parlays(
         "total_staked": round(total_staked, 2),
         "net_profit": round(net_profit, 2),
         "roi_percent": round(roi, 2),
+        "synchronized_odds_verified": False,
+        "rows_skipped_unknown_bookmaker": skipped_unknown_bookmaker,
         "data_note": (
-            "Historical closing-line outcomes only. "
-            + ("Calculation stopped at 50,000 combinations." if truncated else "All qualifying combinations in the imported dataset were evaluated.")
-            + " Results depend on imported coverage, bookmaker, and odds quality; they are not a prediction of future performance."
+            "Scenario analysis from historical closing-line outcomes, not verified executable parlay history. "
+            "The imported records do not retain quote-capture timestamps, so simultaneous availability of every leg at that sportsbook cannot be confirmed. "
+            + (f" Skipped {skipped_unknown_bookmaker} rows without an identifiable sportsbook." if skipped_unknown_bookmaker else "")
+            + (" Calculation stopped at 50,000 combinations." if truncated else " All qualifying combinations in the imported dataset were evaluated.")
+            + " Results depend on imported coverage and odds quality; they are not a prediction of future performance."
         ),
     }
 
