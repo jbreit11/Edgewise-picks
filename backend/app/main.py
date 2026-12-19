@@ -111,6 +111,40 @@ def get_venue_metadata(
     return annotate_roof_status(venue, roof_status)
 
 
+@app.get("/api/data/event-context")
+def get_event_context(
+    venue_name: str = Query(min_length=2, max_length=120),
+    event_date: str = Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    event_hour: int | None = Query(default=None, ge=0, le=23),
+    roof_status: str | None = Query(default=None, pattern="^(open|closed)$"),
+):
+    """Combine verified venue roof facts with weather only when outdoor exposure is known."""
+    venue = annotate_roof_status(find_venue(venue_name), roof_status)
+    weather = None
+    weather_decision = "not_used"
+    if venue.get("weather_impact") == "outdoor_conditions_apply" and venue.get("coordinates"):
+        coords = venue["coordinates"]
+        try:
+            weather = event_weather(coords["latitude"], coords["longitude"], event_date, event_hour)
+            weather_decision = "usable_as_outdoor_game_conditions"
+        except ProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif venue.get("weather_impact") == "not_applicable_to_play":
+        weather_decision = "ignored_indoor_game"
+    elif venue.get("weather_impact") == "unknown_until_roof_status_confirmed":
+        weather_decision = "blocked_until_retractable_roof_status_confirmed"
+    else:
+        weather_decision = "blocked_until_venue_is_verified"
+    return {
+        "venue": venue,
+        "weather": weather,
+        "weather_decision": weather_decision,
+        "prediction_guardrail": "Do not use outdoor weather in an indoor game prediction. For retractable roofs, require verified game-time roof status; unknown means weather is not applied.",
+    }
+
+
 @app.get("/api/data/weather")
 def get_event_weather(
     latitude: float = Query(ge=-90, le=90),
