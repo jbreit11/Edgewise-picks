@@ -4218,3 +4218,39 @@ def test_pick_odds_snapshot_rejects_future_observation_timestamp():
     })
     assert response.status_code == 400
     assert "future" in response.json()["detail"].lower()
+
+
+def test_player_prop_baseline_deduplicates_before_applying_game_limit():
+    from app.models import DataObservation
+
+    base = datetime(2026, 9, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        # More than the former 2,000-row cap belong to one event. The older
+        # unique game must remain in the sample after event-level deduplication.
+        for index in range(2005):
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id="baseline-cap-player", entity_name="Baseline Cap Player",
+                metric="receiving_yards", value_number=60 + (index % 3),
+                unit="yards", source="nflverse",
+                source_record_id=f"duplicate-latest-{index}",
+                event_key="nfl:baseline-latest",
+                observed_at=base + timedelta(days=14, seconds=index),
+                context={"stat_scope": "game", "game_date": "2026-09-15"},
+            ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="baseline-cap-player", entity_name="Baseline Cap Player",
+            metric="receiving_yards", value_number=40, unit="yards",
+            source="nflverse", source_record_id="older-unique-game",
+            event_key="nfl:baseline-older", observed_at=base,
+            context={"stat_scope": "game", "game_date": "2026-09-01"},
+        ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/baseline-cap-player/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards"},
+    )
+    assert response.status_code == 200
+    assert response.json()["sample"]["games"] == 2
