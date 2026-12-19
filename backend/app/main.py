@@ -1088,6 +1088,64 @@ def get_player_prop_baseline(
 
     games = sorted(by_event.values(), key=lambda row: (game_sort_timestamp(row), row.id), reverse=True)[:limit]
     values = [float(row.value_number) for row in games]
+
+    # Workload is a separate context signal: minutes for college basketball,
+    # usage/snap volume for football, and time-on-ice/shift volume for hockey.
+    workload_candidates = {
+        "ncaab": ["min", "minutes"],
+        "nfl": ["snap_pct", "offense_snaps", "targets", "carries", "rushing_attempts", "passing_attempts"],
+        "nhl": ["toi", "timeonice", "time_on_ice", "shifts"],
+    }.get(sport.strip().lower(), [])
+    workload = None
+    event_keys = [row.event_key for row in games if row.event_key]
+    if workload_candidates and event_keys:
+        workload_rows = db.execute(
+            select(DataObservation).where(
+                DataObservation.entity_type == "player",
+                DataObservation.entity_id == player_id,
+                DataObservation.sport == sport.strip().lower(),
+                DataObservation.event_key.in_(event_keys),
+                DataObservation.metric.in_(workload_candidates),
+            ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
+        ).scalars().all()
+        workload_by_metric = {}
+        for workload_row in workload_rows:
+            if workload_row.value_number is None or (workload_row.context or {}).get("stat_scope") != "game":
+                continue
+            workload_by_metric.setdefault(workload_row.metric, {}).setdefault(
+                workload_row.event_key, float(workload_row.value_number)
+            )
+        available_workload = [
+            metric_name for metric_name in workload_candidates
+            if workload_by_metric.get(metric_name)
+        ]
+        if available_workload:
+            workload_metric = max(
+                available_workload,
+                key=lambda metric_name: len(workload_by_metric[metric_name]),
+            )
+            workload_values = [
+                workload_by_metric[workload_metric][row.event_key]
+                for row in games if row.event_key in workload_by_metric[workload_metric]
+            ]
+            recent_workload = workload_values[:5]
+            previous_workload = workload_values[5:10]
+            recent_workload_average = sum(recent_workload) / len(recent_workload) if recent_workload else None
+            previous_workload_average = sum(previous_workload) / len(previous_workload) if previous_workload else None
+            workload = {
+                "metric": workload_metric,
+                "games_with_data": len(workload_values),
+                "last_5_average": round(recent_workload_average, 3) if recent_workload_average is not None else None,
+                "previous_5_average": round(previous_workload_average, 3) if previous_workload_average is not None else None,
+                "difference": round(recent_workload_average - previous_workload_average, 3)
+                    if recent_workload_average is not None and previous_workload_average is not None else None,
+                "direction": "up" if recent_workload_average > previous_workload_average
+                    else "down" if recent_workload_average < previous_workload_average
+                    else "flat" if recent_workload_average is not None and previous_workload_average is not None
+                    else None,
+                "note": "Workload is descriptive context, not a projection. Coverage depends on the sport and source.",
+            }
+
     def summarize(sample):
         if not sample:
             return {"games": 0, "average": None, "median": None, "minimum": None, "maximum": None,
@@ -1137,6 +1195,7 @@ def get_player_prop_baseline(
             "note": "Variation and streak describe this sample only; they do not imply future performance."
         },
         "recent_trend": trend,
+        "workload": workload,
         "games": [
             {"event_key": row.event_key, "value": row.value_number, "observed_at": as_utc(row.observed_at).isoformat(),
              "game_date": (row.context or {}).get("game_date") or (row.context or {}).get("game_date_utc"),
