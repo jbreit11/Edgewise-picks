@@ -2313,7 +2313,7 @@ def test_player_observation_search_groups_latest_metric_values_by_player():
             entity_id="p-1", entity_name="Jordan Example", metric="rebounds_per_game",
             value_number=7.1, unit="rebounds", source="test-feed", source_record_id="p1-rpg",
             observed_at=stamp, context={"season": 2026}),
-        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+        DataObservation(sport="basketball", league="ncaab", entity_type="team",
             entity_id="t-1", entity_name="Jordan Team", metric="points_per_game",
             value_number=75, unit="points", source="test-feed", source_record_id="team-ppg",
             observed_at=stamp, context={}),
