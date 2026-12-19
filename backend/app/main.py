@@ -1710,13 +1710,23 @@ def scan_historical_league_edges(
     reports = []
     for key, items in grouped.items():
         items.sort(key=lambda row: (as_utc(row.event_start_at), row.event_key, row.selection))
-        split_at = int(len(items) * 0.70)
-        training, holdout = items[:split_at], items[split_at:]
+        # Split by unique events, not individual selection rows. Otherwise two
+        # sides/markets from one game can land on opposite sides of the holdout.
+        event_order = list(dict.fromkeys(row.event_key for row in items))
+        split_at = int(len(event_order) * 0.70)
+        training_event_keys = set(event_order[:split_at])
+        training = [row for row in items if row.event_key in training_event_keys]
+        holdout = [row for row in items if row.event_key not in training_event_keys]
         full_stats = summarize(items)
         training_stats, holdout_stats = summarize(training), summarize(holdout)
+        full_event_count = len(event_order)
+        training_event_count = len(training_event_keys)
+        holdout_event_count = len(event_order) - training_event_count
         holdout_minimum = max(10, math.ceil(min_bets * 0.30))
         full_settled, holdout_settled = full_stats["settled_bets"], holdout_stats["settled_bets"]
-        holdout_gate = holdout_settled >= holdout_minimum
+        # Multiple selections from one game are correlated; use unique event
+        # counts for sample gates rather than inflating confidence with rows.
+        holdout_gate = holdout_event_count >= holdout_minimum
         positive_holdout = holdout_gate and holdout_stats["roi_percent"] > 0
         validation_status = (
             "insufficient_holdout_sample" if not holdout_gate
@@ -1726,14 +1736,17 @@ def scan_historical_league_edges(
         reports.append({
             "sport": key[0], "league": key[1], "market_type": key[2],
             "market_name": key[3], "bookmaker": key[4], **full_stats,
-            "sample_gate_passed": full_settled >= min_bets,
-            "screening_status": "minimum_sample_met" if full_settled >= min_bets else "too_few_bets",
+            "unique_events_tested": full_event_count,
+            "training_unique_events": training_event_count,
+            "holdout_unique_events": holdout_event_count,
+            "sample_gate_passed": full_event_count >= min_bets,
+            "screening_status": "minimum_sample_met" if full_event_count >= min_bets else "too_few_events",
             "training": training_stats, "holdout": holdout_stats,
-            "holdout_minimum_settled_bets": holdout_minimum,
+            "holdout_minimum_unique_events": holdout_minimum,
             "holdout_gate_passed": holdout_gate,
             "validation_status": validation_status,
             "candidate_for_replication": full_settled >= min_bets and positive_holdout,
-            "split_method": "Chronological: oldest 70% training, newest 30% untouched holdout",
+            "split_method": "Chronological unique-event split: oldest 70% training, newest 30% untouched holdout",
         })
     reports.sort(key=lambda item: (
         item["candidate_for_replication"], item["holdout"]["roi_percent"],
