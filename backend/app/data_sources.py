@@ -95,7 +95,7 @@ PROVIDERS = [
     {
         "id": "espn_public_data",
         "name": "ESPN public scoreboard and odds endpoints",
-        "sports": ["nfl", "ncaab", "nhl", "mlb"],
+        "sports": ["nfl", "ncaab", "nhl", "mlb", "nba", "wnba", "college_basketball", "college_hockey", "ahl", "pwhl", "international_soccer", "international_basketball"],
         "data": ["scoreboards", "schedules", "scores", "moneylines", "spreads", "totals", "game_summaries"],
         "access": "Public endpoints currently accessible without an API key",
         "freshness": "Scores and odds update as ESPN publishes them; no service-level guarantee",
@@ -141,6 +141,92 @@ ESPN_LEAGUES = {
     "nhl": ("hockey", "nhl"),
     "mlb": ("baseball", "mlb"),
 }
+
+
+
+ESPN_SPORT_CATEGORIES = {"football", "basketball", "hockey", "baseball", "soccer"}
+ESPN_SOCCER_LEAGUES = {
+    "all": "All ESPN-covered soccer", "eng.1": "England Premier League", "eng.2": "England Championship",
+    "eng.3": "England League One", "eng.4": "England League Two", "esp.1": "Spain La Liga",
+    "esp.2": "Spain Segunda", "ger.1": "Germany Bundesliga", "ger.2": "Germany 2. Bundesliga",
+    "ita.1": "Italy Serie A", "ita.2": "Italy Serie B", "fra.1": "France Ligue 1",
+    "fra.2": "France Ligue 2", "ned.1": "Netherlands Eredivisie", "ned.2": "Netherlands Eerste Divisie",
+    "sco.1": "Scotland Premiership", "sco.2": "Scotland Championship", "por.1": "Portugal Primeira Liga",
+    "bra.1": "Brazil Serie A", "arg.1": "Argentina Primera", "mex.1": "Mexico Liga MX",
+    "usa.1": "MLS", "usa.nwsl": "NWSL", "uefa.champions": "UEFA Champions League",
+    "uefa.europa": "UEFA Europa League", "uefa.europa.conf": "UEFA Conference League",
+    "uefa.wchampions": "Women's Champions League", "fifa.world": "FIFA World Cup",
+    "conmebol.libertadores": "Copa Libertadores",
+}
+ESPN_OTHER_LEAGUES = {
+    "basketball": {"nba": "NBA", "wnba": "WNBA", "mens-college-basketball": "NCAA Men", "womens-college-basketball": "NCAA Women", "euroleague": "EuroLeague", "acb": "Spanish ACB", "nbl": "Australian NBL"},
+    "hockey": {"nhl": "NHL", "ahl": "AHL", "mens-college-hockey": "NCAA Men's Hockey", "pwhl": "PWHL"},
+    "baseball": {"mlb": "MLB", "college-baseball": "NCAA Baseball", "kbo": "KBO"},
+    "football": {"nfl": "NFL", "college-football": "NCAA Football", "cfl": "CFL"},
+}
+
+
+def espn_league_scoreboard(sport_category: str, league_code: str, date_value: str | None = None) -> dict:
+    """Fetch a public ESPN scoreboard for a named domestic or international league."""
+    if sport_category not in ESPN_SPORT_CATEGORIES:
+        raise ValueError("Unsupported ESPN sport category.")
+    if not re.fullmatch(r"[a-z0-9.\\-]{2,50}", league_code):
+        raise ValueError("Invalid ESPN league code.")
+    known = league_code in ESPN_SOCCER_LEAGUES if sport_category == "soccer" else league_code in ESPN_OTHER_LEAGUES.get(sport_category, {})
+    if not known:
+        raise ValueError("League code is not in the current Edgewise coverage catalog.")
+    params = "?dates=" + date_value.replace("-", "") if date_value else ""
+    url = f"https://site.api.espn.com/apis/site/v2/sports/{sport_category}/{league_code}/scoreboard{params}"
+    payload = _get_json(url)
+    return {"provider": "espn_public_data", "sport": sport_category, "league": league_code,
+            "league_name": ESPN_SOCCER_LEAGUES.get(league_code) or ESPN_OTHER_LEAGUES.get(sport_category, {}).get(league_code),
+            "checked_at": datetime.now(timezone.utc).isoformat(), "source_url": url,
+            "attribution_required": True, "data": payload,
+            "note": "Undocumented public ESPN endpoint; coverage, odds and commercial reuse are not guaranteed."}
+
+
+def normalize_espn_scoreboard(payload: dict, sport: str, league: str, observed_at: str | None = None) -> list[dict]:
+    """Normalize ESPN events and team scores into the common observation store."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    rows = []
+    for event in payload.get("events", []) if isinstance(payload, dict) else []:
+        if not isinstance(event, dict):
+            continue
+        event_id = str(event.get("id") or "")
+        if not event_id:
+            continue
+        competition = (event.get("competitions") or [{}])[0]
+        status_obj = competition.get("status") or event.get("status") or {}
+        status_type = status_obj.get("type") or {}
+        status_text = status_type.get("description") or status_type.get("detail") or status_type.get("name") or "scheduled"
+        start = event.get("date")
+        event_key = f"espn:{sport}:{league}:{event_id}"
+        rows.append({"sport": sport, "league": league, "event_key": event_key, "event_start_at": start,
+            "entity_type": "event", "entity_id": event_id, "entity_name": event.get("name") or event_id,
+            "metric": "game_status", "value_number": None, "value_text": str(status_text), "unit": "",
+            "source": "espn_public_data", "source_record_id": f"{event_key}:status", "observed_at": timestamp,
+            "context": {"league": league, "completed": bool(status_type.get("completed"))}})
+        for competitor in competition.get("competitors", []):
+            if not isinstance(competitor, dict):
+                continue
+            team = competitor.get("team") or {}
+            team_id = str(team.get("id") or team.get("abbreviation") or team.get("displayName") or "")
+            if not team_id:
+                continue
+            side = "home" if competitor.get("homeAway") == "home" else "away"
+            raw_score = competitor.get("score")
+            try:
+                score = float(raw_score) if raw_score not in (None, "") else None
+            except (TypeError, ValueError):
+                score = None
+            if score is None:
+                continue
+            rows.append({"sport": sport, "league": league, "event_key": event_key, "event_start_at": start,
+                "entity_type": "team", "entity_id": team_id, "entity_name": team.get("displayName") or team_id,
+                "metric": f"{side}_score", "value_number": score, "value_text": None, "unit": "points_or_goals",
+                "source": "espn_public_data", "source_record_id": f"{event_key}:{side}_score", "observed_at": timestamp,
+                "context": {"side": side, "team_abbreviation": team.get("abbreviation")}})
+    return rows
 
 
 def espn_scoreboard(sport: str, date_value: str | None = None) -> dict:
