@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, espn_event_odds, espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, espn_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MarketOddsSnapshot, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -406,6 +406,65 @@ def analyze_matchup(
         "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Requires complete historical game coverage and both current market prices. No bet is recommended by this endpoint.",
     }
 
+
+
+
+@app.get("/api/data/espn/leagues")
+def list_espn_leagues():
+    """List the current multi-sport and international league catalog."""
+    return {
+        "soccer": ESPN_SOCCER_LEAGUES,
+        **ESPN_OTHER_LEAGUES,
+        "note": "League coverage is provider-dependent. Catalog inclusion is a request target, not a guarantee that ESPN publishes current fixtures or odds for every competition.",
+    }
+
+
+@app.get("/api/data/espn/{sport_category}/{league_code}/scoreboard")
+def get_espn_league_scoreboard(
+    sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
+    league_code: str = Path(min_length=2, max_length=50),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+):
+    """Fetch ESPN scoreboard for an international or domestic league."""
+    try:
+        return espn_league_scoreboard(sport_category, league_code, date_value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/data/espn/{sport_category}/{league_code}/scoreboard/refresh")
+def refresh_espn_league_scoreboard(
+    sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
+    league_code: str = Path(min_length=2, max_length=50),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Protected ingestion of international/domestic league scores and event states."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = espn_league_scoreboard(sport_category, league_code, date_value)
+        observations = normalize_espn_scoreboard(
+            result["data"], sport_category, league_code, result["checked_at"]
+        )
+        inserted, skipped = persist_observations(db, observations)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "sport": sport_category, "league": league_code, "provider": result["provider"],
+        "events_returned": len(result["data"].get("events", [])),
+        "observations_received": len(observations), "observations_inserted": inserted,
+        "observations_already_present": skipped, "fetched_at": result["checked_at"],
+        "source_url": result["source_url"],
+    }
 
 
 @app.get("/api/data/espn/{sport}/scoreboard")
