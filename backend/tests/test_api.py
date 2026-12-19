@@ -7,6 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app import main as main_module
 
 test_engine = create_engine(
     "sqlite://",
@@ -538,3 +539,36 @@ def test_pick_odds_snapshot_history_is_returned_in_time_order():
     assert history.status_code == 200
     assert [item["snapshot_type"] for item in history.json()] == ["opening", "update", "closing"]
     assert [item["odds_american"] for item in history.json()] == [-105, -115, -120]
+
+
+
+def test_free_data_provider_registry_lists_sources_and_limits():
+    response = client.get("/api/data/providers")
+    assert response.status_code == 200
+    providers = {item["id"]: item for item in response.json()["providers"]}
+    assert "mlb_stats_api" in providers
+    assert "sportscore" in providers
+    assert "sportsdataverse" in providers
+    assert "limitations" in providers["sportscore"]
+
+
+def test_free_scoreboard_uses_provider_adapter(monkeypatch):
+    expected = {
+        "sport": "baseball",
+        "provider": "mlb_stats_api",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "source_url": "https://statsapi.mlb.com/example",
+        "attribution_required": False,
+        "data": {"dates": []},
+        "note": "test",
+    }
+    monkeypatch.setattr(main_module, "scoreboard", lambda sport, date_value=None: expected)
+    response = client.get("/api/data/scoreboard", params={"sport": "baseball", "date": "2026-12-19"})
+    assert response.status_code == 200
+    assert response.json()["provider"] == "mlb_stats_api"
+    assert response.json()["data"] == {"dates": []}
+
+
+def test_free_scoreboard_rejects_unsupported_sport():
+    response = client.get("/api/data/scoreboard", params={"sport": "hockey"})
+    assert response.status_code == 422
