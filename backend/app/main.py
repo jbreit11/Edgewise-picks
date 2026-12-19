@@ -1299,6 +1299,26 @@ def refresh_priority_sports_data(
                 score_result = nhl_data("score", date_value, game_id, team, player_id)
                 observations = normalize_nhl_scoreboard(score_result["data"], score_result["checked_at"])
                 boxscore_urls = []
+                odds_event_keys = {}
+                try:
+                    espn_result = espn_league_scoreboard("hockey", "nhl", date_value)
+                    for espn_event in (espn_result["data"].get("events") or []):
+                        competition = (espn_event.get("competitions") or [{}])[0]
+                        competitors = competition.get("competitors") or []
+                        abbreviations = {
+                            str((item.get("team") or {}).get("abbreviation") or "").upper()
+                            for item in competitors
+                        }
+                        names = {
+                            str((item.get("team") or {}).get("displayName") or "").casefold()
+                            for item in competitors
+                        }
+                        event_id = espn_event.get("id")
+                        if event_id and len(abbreviations - {""}) == 2:
+                            odds_event_keys[str(event_id)] = (abbreviations, names)
+                except ProviderError:
+                    # Native NHL event keys remain usable if ESPN's optional crosswalk is unavailable.
+                    odds_event_keys = {}
                 active_states = {"LIVE", "CRIT", "FINAL", "OFF", "OVER"}
                 for game in (score_result["data"].get("games") or []):
                     if not isinstance(game, dict):
@@ -1308,9 +1328,28 @@ def refresh_priority_sports_data(
                     if current_game_id is None or current_state not in active_states:
                         continue
                     boxscore_result = nhl_data("boxscore", game_id=int(current_game_id))
-                    observations.extend(
-                        normalize_nhl_boxscore(boxscore_result["data"], int(current_game_id), boxscore_result["checked_at"])
+                    native_rows = normalize_nhl_boxscore(
+                        boxscore_result["data"], int(current_game_id), boxscore_result["checked_at"]
                     )
+                    observations.extend(native_rows)
+                    game_teams = [game.get("awayTeam") or {}, game.get("homeTeam") or {}]
+                    game_abbreviations = {
+                        str(item.get("abbrev") or "").upper() for item in game_teams
+                    }
+                    game_names = {
+                        str(((item.get("name") or {}).get("default") if isinstance(item.get("name"), dict) else item.get("name")) or "").casefold()
+                        for item in game_teams
+                    }
+                    matches = [
+                        event_id for event_id, (abbreviations, names) in odds_event_keys.items()
+                        if game_abbreviations == abbreviations or (game_names - {""} and game_names == names)
+                    ]
+                    if len(matches) == 1:
+                        odds_event_key = f"espn:hockey:NHL:{matches[0]}"
+                        observations.extend(normalize_nhl_boxscore(
+                            boxscore_result["data"], int(current_game_id),
+                            boxscore_result["checked_at"], event_key_override=odds_event_key,
+                        ))
                     boxscore_urls.append(boxscore_result["source_url"])
                 result = {
                     "provider": score_result["provider"],
