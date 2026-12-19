@@ -104,7 +104,7 @@ def get_free_scoreboard(
 def get_event_weather(
     latitude: float = Query(ge=-90, le=90),
     longitude: float = Query(ge=-180, le=180),
-    event_date: str = Query(alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    event_date: str = Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
     event_hour: int | None = Query(default=None, ge=0, le=23),
 ):
     """Fetch forecast or historical hourly weather for a venue coordinate."""
