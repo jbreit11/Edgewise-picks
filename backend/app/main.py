@@ -994,22 +994,46 @@ def search_player_observations(
         key = (row.sport, row.league or "", row.entity_id, row.entity_name or row.entity_id)
         profile = profiles.setdefault(key, {
             "sport": row.sport, "league": row.league, "player_id": row.entity_id,
-            "player_name": row.entity_name or row.entity_id, "metrics": {},
+            "player_name": row.entity_name or row.entity_id, "metrics": {}, "game_logs": {},
         })
-        current = profile["metrics"].get(row.metric)
-        if current is None:
-            profile["metrics"][row.metric] = {
-                "metric": row.metric, "value_number": row.value_number,
-                "value_text": row.value_text, "unit": row.unit,
-                "source": row.source, "observed_at": as_utc(row.observed_at).isoformat(),
-                "event_key": row.event_key or None, "context": row.context or {},
-            }
+        observed_at = as_utc(row.observed_at).isoformat()
+        metric_value = {
+            "metric": row.metric, "value_number": row.value_number,
+            "value_text": row.value_text, "unit": row.unit,
+            "source": row.source, "observed_at": observed_at,
+            "event_key": row.event_key or None, "context": row.context or {},
+        }
+        context = row.context or {}
+        if row.event_key and context.get("stat_scope") == "game":
+            game = profile["game_logs"].setdefault(row.event_key, {
+                "event_key": row.event_key,
+                "game_date": context.get("game_date") or context.get("game_date_utc"),
+                "opponent": context.get("opponent") or context.get("opponent_team"),
+                "team": context.get("team") or context.get("team_name"),
+                "metrics": {},
+            })
+            if row.metric not in game["metrics"]:
+                game["metrics"][row.metric] = metric_value
+        elif row.metric not in profile["metrics"]:
+            profile["metrics"][row.metric] = metric_value
     results = []
     for profile in profiles.values():
         profile["metrics"] = sorted(profile["metrics"].values(), key=lambda item: item["metric"])
         profile["metric_count"] = len(profile["metrics"])
+        profile["game_logs"] = sorted(
+            [
+                {**game, "metrics": sorted(game["metrics"].values(), key=lambda item: item["metric"])}
+                for game in profile["game_logs"].values()
+            ],
+            key=lambda game: game.get("game_date") or game["event_key"],
+            reverse=True,
+        )
+        all_observations = profile["metrics"] + [
+            metric for game in profile["game_logs"] for metric in game["metrics"]
+        ]
+        profile["game_count"] = len(profile["game_logs"])
         profile["newest_observation_at"] = max(
-            (item["observed_at"] for item in profile["metrics"]), default=None
+            (item["observed_at"] for item in all_observations), default=None
         )
         results.append(profile)
     results.sort(key=lambda item: item["newest_observation_at"] or "", reverse=True)
