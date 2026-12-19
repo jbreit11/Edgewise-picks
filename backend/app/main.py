@@ -943,7 +943,10 @@ def compare_market_odds(
                 "implied_probability_percent": round(american_implied_probability(row.odds_american) * 100, 2),
                 "observed_at": observed.isoformat(), "source": row.source,
             }
-        market["bookmakers"].setdefault(row.bookmaker, {})[row.selection] = row
+        book_quotes = market["bookmakers"].setdefault(row.bookmaker, {})
+        # Rows are newest-first, so retain the first quote for each book/outcome.
+        if row.selection not in book_quotes:
+            book_quotes[row.selection] = row
 
     results = []
     for market in markets.values():
