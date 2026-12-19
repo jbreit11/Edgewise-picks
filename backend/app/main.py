@@ -67,7 +67,7 @@ def existing_observation_keys(db: Session, observations) -> set:
         DataObservation.source_record_id.in_(record_ids),
         DataObservation.source.in_(sources),
     )).all()
-    return set(stored)
+    return {(*row[:-1], as_utc(row[-1])) for row in stored}
 
 
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
@@ -119,10 +119,11 @@ def import_data_observations(
     records = []
     skipped = 0
     for row in payload.observations:
+        observed_at = as_utc(row.observed_at)
         key = (
             row.sport.strip().lower(), row.entity_type, row.entity_id.strip(),
             row.metric.strip().lower(), row.source.strip().lower(),
-            row.source_record_id.strip(), row.observed_at,
+            row.source_record_id.strip(), observed_at,
         )
         if key in seen:
             skipped += 1
@@ -134,7 +135,7 @@ def import_data_observations(
             entity_id=row.entity_id.strip(), entity_name=row.entity_name.strip(),
             metric=key[3], value_number=row.value_number, value_text=row.value_text,
             unit=row.unit.strip(), source=key[4], source_record_id=key[5],
-            observed_at=row.observed_at, context=row.context,
+            observed_at=observed_at, context=row.context,
         ))
     db.add_all(records)
     db.commit()
@@ -357,7 +358,7 @@ def refresh_mlb_player_stats(
     existing = existing_observation_keys(db, observations)
     inserted = 0
     for row in observations:
-        observed_at = parse_observation_datetime(row["observed_at"])
+        observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
         event_start_at = parse_observation_datetime(row.get("event_start_at"))
         key = (
             row["sport"], row["entity_type"], row["entity_id"], row["metric"],
