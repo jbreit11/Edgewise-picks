@@ -891,10 +891,10 @@ def test_data_quality_reports_fresh_and_stale_observations(monkeypatch):
         value_number=None,
     )
     stale = sample_observation(
-        metric="injury_status",
-        source_record_id="injury-old",
+        metric="lineup",
+        source_record_id="lineup-old",
         observed_at=(datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),
-        value_text="out",
+        value_text="projected",
         value_number=None,
     )
     unknown = sample_observation(
@@ -913,10 +913,12 @@ def test_data_quality_reports_fresh_and_stale_observations(monkeypatch):
     assert quality.status_code == 200
     data = quality.json()
     injury = next(row for row in data["groups"] if row["metric"] == "injury_status")
+    lineup = next(row for row in data["groups"] if row["metric"] == "lineup")
     custom = next(row for row in data["groups"] if row["metric"] == "custom_metric")
-    assert injury["observations"] == 2
-    assert injury["freshness"] == "stale"
+    assert injury["observations"] == 1
+    assert injury["freshness"] == "fresh"
     assert injury["freshness_limit_seconds"] == 1800
+    assert lineup["freshness"] == "stale"
     assert custom["used_default_freshness_policy"] is True
     assert data["total_observations"] == 3
     assert data["stale_groups"] == 1
