@@ -101,3 +101,8 @@ This is a storage and ingestion foundation, not an automated feed yet. Provider 
 
 
 MLB player-stat responses now also include `normalized_observations`: numeric season/game-log metrics are mapped into the shared Edgewise player-observation shape with player ID, season, split, sample-size context, source record ID and retrieval timestamp. This allows the response's normalized rows to be sent to `/api/data/observations/import` without hand-renaming every statistic. Non-numeric labels are deliberately excluded. This is the first provider-specific normalization adapter; equivalent mappings are still needed for other sports and providers.
+
+
+#### Protected MLB player-stat refresh
+
+`POST /api/data/mlb/player/{person_id}/stats/refresh?season=2026&group=hitting&stats=season` fetches official MLB player statistics, normalizes numeric metrics, and writes them directly to the shared observation store. It requires the server-side `HISTORICAL_IMPORT_KEY` in the `X-Import-Key` header. Repeating the same source record at the same observation timestamp is safely deduplicated. This is a callable refresh operation, not yet a scheduled job; a secure scheduler still needs to be configured after backend hosting and secrets are set up.
