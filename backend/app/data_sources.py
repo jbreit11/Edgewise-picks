@@ -697,7 +697,14 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
         player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
         player_name = str(row.get("full_name") or row.get("player_name") or row.get("player_display_name") or "")
         team = row.get("team") or row.get("recent_team") or ""
-        base_context = {"season": season, "week": week, "team": team, "position": row.get("position")}
+        base_context = {
+            "season": season, "week": week, "team": team,
+            "opponent_team": row.get("opponent_team") or row.get("opp"),
+            "opponent_team_id": row.get("opponent_team") or row.get("opp"),
+            "home_away": row.get("home_away") or row.get("game_location"),
+            "position": row.get("position"),
+            "game_id": str(game_id) if game_id else None,
+        }
         if resource == "rosters":
             for field in ("position", "status", "jersey_number", "team"):
                 value = row.get(field)
@@ -934,11 +941,31 @@ def normalize_nhl_roster(payload: dict, team: str, observed_at: str | None = Non
 
 
 def normalize_nhl_boxscore(payload: dict, game_id: int, observed_at: str | None = None,
-                           event_key_override: str | None = None) -> list[dict]:
+                           event_key_override: str | None = None,
+                           game_context: dict | None = None) -> list[dict]:
     """Normalize NHL per-game skater and goalie box-score stats for safe prop settlement."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     event_key = event_key_override or f"nhl:{game_id}"
     player_stats = payload.get("playerByGameStats") or {}
+    game_context = game_context or {}
+    team_context = {}
+    for side in ("awayTeam", "homeTeam"):
+        team = game_context.get(side) or {}
+        opponent_side = "homeTeam" if side == "awayTeam" else "awayTeam"
+        opponent = game_context.get(opponent_side) or {}
+        team_name_value = team.get("name") or team.get("placeName") or {}
+        opponent_name_value = opponent.get("name") or opponent.get("placeName") or {}
+        if isinstance(team_name_value, dict):
+            team_name_value = team_name_value.get("default") or ""
+        if isinstance(opponent_name_value, dict):
+            opponent_name_value = opponent_name_value.get("default") or ""
+        team_context[side] = {
+            "team": team.get("abbrev") or team.get("teamAbbrev"),
+            "opponent_team": opponent_name_value or opponent.get("abbrev"),
+            "opponent_team_id": opponent.get("abbrev") or opponent.get("teamAbbrev"),
+            "home_away": "away" if side == "awayTeam" else "home",
+            "team_name": team_name_value or team.get("abbrev"),
+        }
     rows = []
     for side in ("awayTeam", "homeTeam"):
         team_stats = player_stats.get(side) or {}
@@ -975,7 +1002,8 @@ def normalize_nhl_boxscore(payload: dict, game_id: int, observed_at: str | None 
                         "source_record_id": f"{event_key}:{player_id}:{metric}",
                         "observed_at": timestamp,
                         "context": {"stat_scope": "game", "game_id": str(game_id),
-                                    "team_side": side, "player_group": group},
+                                    "team_side": side, "player_group": group,
+                                    **team_context.get(side, {})},
                     })
     return rows
 
