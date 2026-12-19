@@ -2261,3 +2261,30 @@ def test_league_edge_scan_requires_positive_chronological_holdout_to_promote_can
     assert segment["holdout"]["roi_percent"] > 0
     assert segment["candidate_for_replication"] is True
     assert segment["validation_status"] == "positive_holdout_needs_replication"
+
+
+
+def test_league_edge_scan_keeps_all_selections_from_one_event_in_same_split():
+    from app.models import HistoricalMarketOutcome
+    db = TestingSessionLocal()
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    for index in range(100):
+        for side in ("Home", "Away"):
+            db.add(HistoricalMarketOutcome(
+                event_key=f"same-event-{index}", sport="nhl", league="NHL",
+                event_start_at=start + timedelta(days=index), market_type="moneyline",
+                market_name="Match Winner", selection=side, line_value=None,
+                odds_american=120, result="win" if side == "Home" else "loss",
+                bookmaker="TestBook", is_closing_line=True,
+            ))
+    db.commit()
+    db.close()
+    response = client.get("/api/backtest/league-edge-scan", params={"sport": "nhl", "min_bets": 100})
+    assert response.status_code == 200
+    segment = response.json()["segments"][0]
+    assert segment["unique_events_tested"] == 100
+    assert segment["training_unique_events"] == 70
+    assert segment["holdout_unique_events"] == 30
+    assert segment["training"]["bets_tested"] == 140
+    assert segment["holdout"]["bets_tested"] == 60
+    assert segment["holdout_gate_passed"] is True
