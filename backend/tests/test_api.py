@@ -920,3 +920,52 @@ def test_data_quality_reports_fresh_and_stale_observations(monkeypatch):
     assert custom["used_default_freshness_policy"] is True
     assert data["total_observations"] == 3
     assert data["stale_groups"] == 1
+
+
+
+def test_mlb_player_stats_adapter_builds_official_stats_request(monkeypatch):
+    captured = {}
+    def fake_get_json(url):
+        captured["url"] = url
+        return {"stats": [{"group": {"displayName": "hitting"}, "splits": []}]}
+    monkeypatch.setattr(data_sources, "_get_json", fake_get_json)
+    result = data_sources.mlb_player_stats(660271, 2026, "hitting", "season")
+    assert result["provider"] == "mlb_stats_api"
+    assert result["person_id"] == 660271
+    assert result["season"] == 2026
+    assert "stats=season" in captured["url"]
+    assert "group=hitting" in captured["url"]
+
+
+def test_mlb_player_stats_endpoint_returns_source_metadata(monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "mlb_player_stats",
+        lambda person_id, season, group, stats: {
+            "provider": "mlb_stats_api",
+            "person_id": person_id,
+            "season": season,
+            "group": group,
+            "data": {"stats": []},
+        },
+    )
+    response = client.get(
+        "/api/data/mlb/player/660271/stats",
+        params={"season": 2026, "group": "pitching"},
+    )
+    assert response.status_code == 200
+    assert response.json()["provider"] == "mlb_stats_api"
+    assert response.json()["group"] == "pitching"
+
+
+def test_mlb_roster_adapter_and_validation(monkeypatch):
+    captured = {}
+    def fake_get_json(url):
+        captured["url"] = url
+        return {"roster": [{"person": {"id": 1}}]}
+    monkeypatch.setattr(data_sources, "_get_json", fake_get_json)
+    result = data_sources.mlb_team_roster(147, 2026, "active")
+    assert result["team_id"] == 147
+    assert "rosterType=active" in captured["url"]
+    with pytest.raises(ValueError, match="Roster type"):
+        data_sources.mlb_team_roster(147, 2026, "injuredList")
