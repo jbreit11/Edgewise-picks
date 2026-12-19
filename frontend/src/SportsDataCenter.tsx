@@ -13,6 +13,7 @@ type QualityRow = { sport: string; source: string; metric: string; observations:
 type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
+type PropBaseline = { games_available: number; line: number | null; last_5: { games: number; average: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null }; last_10: { games: number; average: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null }; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -159,6 +160,11 @@ export default function SportsDataCenter() {
   const [players, setPlayers] = useState<PlayerProfile[] | null>(null);
   const [playerLoading, setPlayerLoading] = useState(false);
   const [playerError, setPlayerError] = useState('');
+  const [propMetric, setPropMetric] = useState('points');
+  const [propLine, setPropLine] = useState('20.5');
+  const [propBaselines, setPropBaselines] = useState<Record<string, PropBaseline>>({});
+  const [propLoading, setPropLoading] = useState<string | null>(null);
+  const [propError, setPropError] = useState('');
 
   async function searchPlayers() {
     if (!API_BASE) { setPlayerError('The backend must be hosted before player search can run.'); return; }
@@ -173,6 +179,22 @@ export default function SportsDataCenter() {
       setPlayers(Array.isArray(payload.players) ? payload.players : []);
     } catch (err) { setPlayerError(err instanceof Error ? err.message : 'Could not search player data.'); }
     finally { setPlayerLoading(false); }
+  }
+
+  async function loadPropBaseline(player: PlayerProfile, metric: string) {
+    if (!API_BASE) { setPropError('The backend must be hosted before prop baselines can run.'); return; }
+    const line = Number(propLine);
+    if (!Number.isFinite(line) || !propLine.trim()) { setPropError('Enter a valid prop line.'); return; }
+    const key = player.sport + ':' + player.player_id + ':' + metric;
+    setPropLoading(key); setPropError('');
+    try {
+      const params = new URLSearchParams({sport: player.sport, metric, line: String(line)});
+      const response = await fetch(API_BASE + '/api/data/players/' + encodeURIComponent(player.player_id) + '/prop-baseline?' + params.toString());
+      if (!response.ok) throw new Error('Prop baseline request failed (' + response.status + ').');
+      const data = await response.json();
+      setPropBaselines(previous => ({...previous, [key]: data}));
+    } catch (err) { setPropError(err instanceof Error ? err.message : 'Could not calculate prop baseline.'); }
+    finally { setPropLoading(null); }
   }
 
   async function loadDataQuality() {
@@ -272,6 +294,29 @@ export default function SportsDataCenter() {
         <div className="tablewrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Source</th><th>Updated</th></tr></thead><tbody>
           {player.metrics.map(metric => <tr key={metric.metric}><td>{metric.metric.replaceAll('_', ' ')}</td><td>{metric.value_number ?? metric.value_text ?? '—'} {metric.unit}</td><td>{metric.source}</td><td>{new Date(metric.observed_at).toLocaleString()}</td></tr>)}
         </tbody></table></div>
+        {player.game_count > 0 && <div className="player-prop-tool">
+          <h4>Player prop research</h4>
+          <div className="two">
+            <label>Stat<select value={propMetric} onChange={event => setPropMetric(event.target.value)}>
+              {[...new Set(player.game_logs.flatMap(game => game.metrics.map(metric => metric.metric)).filter(metric => !metric.endsWith('_made') && !metric.endsWith('_attempts')))].sort().map(metric => <option key={metric} value={metric}>{metric.replaceAll('_', ' ')}</option>)}
+            </select></label>
+            <label>Sportsbook line<input type="number" step="0.5" value={propLine} onChange={event => setPropLine(event.target.value)}/></label>
+          </div>
+          <button type="button" disabled={propLoading === player.sport + ':' + player.player_id + ':' + propMetric} onClick={() => loadPropBaseline(player, propMetric)}>
+            {propLoading === player.sport + ':' + player.player_id + ':' + propMetric ? 'Calculating…' : 'Analyze recent games'}
+          </button>
+          {propError && <p className="error">{propError}</p>}
+          {propBaselines[player.sport + ':' + player.player_id + ':' + propMetric] && (() => {
+            const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + propMetric];
+            return <div className="stats">
+              <article><small>LAST 5 AVG</small><strong>{baseline.last_5.average ?? '—'}</strong><small>{baseline.last_5.games} games</small></article>
+              <article><small>LAST 5 OVER</small><strong>{baseline.last_5.hit_rate_over == null ? '—' : baseline.last_5.hit_rate_over + '%'}</strong><small>Historical frequency</small></article>
+              <article><small>LAST 10 AVG</small><strong>{baseline.last_10.average ?? '—'}</strong><small>{baseline.last_10.games} games</small></article>
+              <article><small>LAST 10 OVER</small><strong>{baseline.last_10.hit_rate_over == null ? '—' : baseline.last_10.hit_rate_over + '%'}</strong><small>Historical frequency</small></article>
+            </div>;
+          })()}
+          <p className="muted smallnote">Descriptive history only—not a forecast or an edge. No opponent, minutes, role, injury or odds adjustment.</p>
+        </div>}
         {player.game_count > 0 && <div className="player-game-logs">
           <h4>Game-by-game stats · {player.game_count} games</h4>
           {player.game_logs.map(game => <div className="tablewrap" key={game.event_key}>
