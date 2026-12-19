@@ -1683,6 +1683,19 @@ def settle_market_history(
                     "goals": {"goals", "player_goals"},
                     "shots": {"shots", "shots_on_goal", "sog"},
                     "saves": {"saves", "goalie_saves"},
+                    "runs": {"runs", "player_runs"},
+                    "runs_batted_in": {"runs_batted_in", "rbi", "rbis"},
+                    "home_runs": {"home_runs", "homeruns", "hr"},
+                    "stolen_bases": {"stolen_bases", "steals_bases"},
+                    "walks": {"walks", "bases_on_balls", "bb"},
+                    "earned_runs": {"earned_runs", "er"},
+                    "passing_yards": {"passing_yards", "pass_yards"},
+                    "rushing_yards": {"rushing_yards", "rush_yards"},
+                    "receiving_yards": {"receiving_yards", "rec_yards"},
+                    "receptions": {"receptions", "catches"},
+                    "touchdowns": {"touchdowns", "tds", "total_touchdowns"},
+                    "completions": {"completions", "passes_completed"},
+                    "interceptions": {"interceptions", "passes_intercepted"},
                 }
                 # Combo props cannot be settled from a single component stat.
                 if re.search(r"[+&/]|\b(?:and|combined|combo)\b", market_label):
@@ -1698,6 +1711,19 @@ def settle_market_history(
                     "hits": r"\bhits?\b", "total_bases": r"\btotal bases?\b",
                     "goals": r"\bgoals?\b", "shots": r"\b(?:shots?|shots on goal|sog)\b",
                     "saves": r"\bsaves?\b",
+                    "runs_batted_in": r"\b(?:runs batted in|rbi|rbis)\b",
+                    "home_runs": r"\b(?:home runs?|homeruns?|hrs?)\b",
+                    "stolen_bases": r"\b(?:stolen bases?|sb)\b",
+                    "earned_runs": r"\b(?:earned runs?|ers?)\b",
+                    "runs": r"\b(?:player runs?|runs scored)\b",
+                    "walks": r"\b(?:walks?|bases on balls|bbs?)\b",
+                    "passing_yards": r"\b(?:passing|pass) yards?\b",
+                    "rushing_yards": r"\b(?:rushing|rush) yards?\b",
+                    "receiving_yards": r"\b(?:receiving|rec) yards?\b",
+                    "receptions": r"\b(?:receptions?|catches)\b",
+                    "touchdowns": r"\b(?:touchdowns?|tds?)\b",
+                    "completions": r"\b(?:pass completions?|completions?)\b",
+                    "interceptions": r"\b(?:interceptions?|ints?)\b",
                 }
                 for candidate, pattern in label_patterns.items():
                     if re.search(pattern, market_label):
