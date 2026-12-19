@@ -2320,12 +2320,13 @@ def test_league_edge_scan_keeps_all_selections_from_one_event_in_same_split():
     db.close()
     response = client.get("/api/backtest/league-edge-scan", params={"sport": "nhl", "min_bets": 100})
     assert response.status_code == 200
-    segment = response.json()["segments"][0]
-    assert segment["unique_events_tested"] == 100
-    assert segment["training_unique_events"] == 70
-    assert segment["holdout_unique_events"] == 30
-    assert segment["training"]["bets_tested"] == 140
-    assert segment["holdout"]["bets_tested"] == 60
+    segments = response.json()["segments"]
+    assert {item["selection"] for item in segments} == {"Home", "Away"}
+    assert all(item["unique_events_tested"] == 100 for item in segments)
+    assert all(item["training_unique_events"] == 70 for item in segments)
+    assert all(item["holdout_unique_events"] == 30 for item in segments)
+    assert all(item["training"]["bets_tested"] == 70 for item in segments)
+    assert all(item["holdout"]["bets_tested"] == 30 for item in segments)
     assert segment["holdout_gate_passed"] is True
 
 
