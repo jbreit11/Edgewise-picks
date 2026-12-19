@@ -1897,3 +1897,39 @@ def test_espn_global_league_refresh_persists_normalized_rows(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["observations_inserted"] == 3
+
+
+def test_espn_international_soccer_odds_normalizer_uses_league_identity():
+    payload = {"items": [{
+        "provider": {"name": "Example Book"},
+        "homeTeamOdds": {"moneyLine": "125", "spreadOdds": "-110"},
+        "awayTeamOdds": {"moneyLine": "-145", "spreadOdds": "-110"},
+        "details": "Home FC -0.5", "spread": 0.5,
+        "overUnder": 2.5, "overOdds": "-105", "underOdds": "-115",
+    }]}
+    quotes = data_sources.normalize_espn_odds(
+        payload, "soccer", "777", "Home FC", "Away FC",
+        "2026-12-21T18:00:00+00:00", "2026-12-20T12:00:00+00:00", "eng.2",
+    )
+    assert len(quotes) == 6
+    assert all(row["league"] == "eng.2" for row in quotes)
+    assert all(row["event_key"] == "espn:soccer:eng.2:777" for row in quotes)
+    assert {row["market_type"] for row in quotes} == {"moneyline", "spread", "total"}
+
+
+def test_espn_global_event_odds_route_normalizes_quotes(monkeypatch):
+    monkeypatch.setattr(main_module, "espn_league_event_odds", lambda sport, league, event_id: {
+        "provider": "espn_public_data", "sport": sport, "league": league,
+        "checked_at": "2026-12-20T12:00:00+00:00", "source_url": "https://example.test",
+        "data": {"items": [{
+            "provider": {"name": "Example Book"},
+            "homeTeamOdds": {"moneyLine": "125"},
+            "awayTeamOdds": {"moneyLine": "-145"},
+        }]},
+    })
+    response = client.get(
+        "/api/data/espn/soccer/eng.2/odds/777",
+        params={"home_team": "Home FC", "away_team": "Away FC"},
+    )
+    assert response.status_code == 200
+    assert response.json()["normalized_quotes"][0]["league"] == "eng.2"
