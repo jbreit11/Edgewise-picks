@@ -223,11 +223,11 @@ export default function SportsDataCenter() {
       </article>)}
     </div>
     <div className="panel player-explorer">
-      <div className="panelhead"><div><h3>Player statistics explorer</h3><p className="muted smallnote">Search normalized player stats already stored in Edgewise. This does not pretend an unconnected provider has data.</p></div></div>
+      <div className="panelhead"><div><h3>Player statistics explorer</h3><p className="muted smallnote">Search player stats already stored in Edgewise. Some feeds are season leaders or totals, not game-by-game projections; source and update time are shown.</p></div></div>
       <div className="sports-controls">
         <label>Player name<input value={playerQuery} onChange={e => setPlayerQuery(e.target.value)} onKeyDown={e => {if (e.key === 'Enter') searchPlayers();}} placeholder="Search player name"/></label>
         <label>Sport<select value={playerSport} onChange={e => setPlayerSport(e.target.value)}>
-          <option value="all">All sports</option><option value="football">Football</option><option value="basketball">Basketball</option><option value="hockey">Hockey</option><option value="baseball">Baseball</option><option value="soccer">Soccer</option>
+          <option value="all">All sports</option><option value="nfl">NFL</option><option value="ncaab">NCAA basketball</option><option value="nhl">NHL</option><option value="baseball">Baseball / MLB</option><option value="basketball">Other basketball</option><option value="hockey">Other hockey</option><option value="soccer">Soccer</option><option value="football">Other football</option>
         </select></label>
         <button type="button" className="primary" disabled={playerLoading} onClick={searchPlayers}>{playerLoading ? 'Searching…' : 'Search player stats'}</button>
       </div>
