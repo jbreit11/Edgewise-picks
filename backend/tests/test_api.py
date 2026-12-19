@@ -2098,6 +2098,45 @@ def test_matchup_requires_event_start_cutoff_to_prevent_future_data_leakage():
     assert response.status_code == 422
 
 
+def test_soccer_matchup_uses_three_way_probabilities_and_requires_draw_price():
+    from app.models import DataObservation
+    start = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    db = TestingSessionLocal()
+    for event, home_score, away_score in [("soccer-draw", 1, 1), ("soccer-home-win", 2, 0)]:
+        stamp = start + timedelta(days=1 if event.endswith("draw") else 2)
+        db.add_all([
+            DataObservation(sport="soccer", league="eng.2", event_key=event, event_start_at=stamp,
+                entity_type="event", entity_id=event, metric="game_status", value_text="Final",
+                source="test", source_record_id=f"{event}:status", observed_at=stamp + timedelta(hours=3), context={}),
+            DataObservation(sport="soccer", league="eng.2", event_key=event, event_start_at=stamp,
+                entity_type="team", entity_id="HOME", entity_name="Home FC", metric="home_score",
+                value_number=home_score, source="test", source_record_id=f"{event}:home",
+                observed_at=stamp + timedelta(hours=3), context={}),
+            DataObservation(sport="soccer", league="eng.2", event_key=event, event_start_at=stamp,
+                entity_type="team", entity_id="AWAY", entity_name="Away FC", metric="away_score",
+                value_number=away_score, source="test", source_record_id=f"{event}:away",
+                observed_at=stamp + timedelta(hours=3), context={}),
+        ])
+    db.commit()
+    db.close()
+    params = {
+        "sport": "soccer", "league": "eng.2", "home_team_id": "HOME", "away_team_id": "AWAY",
+        "home_odds_american": 120, "away_odds_american": 220,
+        "event_start_at": (start + timedelta(days=10)).isoformat(), "minimum_games": 1,
+    }
+    without_draw_price = client.get("/api/analysis/matchup", params=params)
+    assert without_draw_price.status_code == 200
+    first = without_draw_price.json()
+    assert first["draw_probability_percent"] == 50.0
+    assert first["market"] is None
+    with_draw_price = client.get("/api/analysis/matchup", params={**params, "draw_odds_american": 210})
+    assert with_draw_price.status_code == 200
+    result = with_draw_price.json()
+    assert result["market"]["draw_no_vig_probability_percent"] is not None
+    assert result["estimated_edge_percentage_points"]["draw_percentage_points"] is not None
+    assert result["eligible_for_pick_ranking"] is True
+
+
 def test_league_specific_elo_ratings_accept_international_soccer():
     from app.models import DataObservation
     db = TestingSessionLocal()
