@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
+import os
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .database import Base, engine, get_db
@@ -9,6 +11,23 @@ from .schemas import PickCreate, PickRead, SettleRequest, STAKE_BY_TIER
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Edgewise Picks API", version="0.1.0")
+
+# Restrict browser access to the published app and local development.
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "FRONTEND_ORIGINS",
+        "https://jbreit11.github.io,http://localhost:5173",
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 
 def as_utc(value: datetime) -> datetime:
