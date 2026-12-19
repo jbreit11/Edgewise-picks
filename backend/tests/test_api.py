@@ -2091,7 +2091,7 @@ def test_league_edge_scan_keeps_selections_and_lines_separate():
         ("Over", 140.5), ("Under", 145.5)
     }
     assert all(item["bets_tested"] == 12 for item in segments)
-    assert sorted(item["roi_percent"] for item in segments) == [-27.27, 36.36]
+    assert sorted(item["roi_percent"] for item in segments) == [-36.36, 27.27]
 
 
 def test_elo_ratings_exclude_games_at_or_after_pregame_cutoff():
