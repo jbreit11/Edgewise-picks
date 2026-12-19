@@ -3786,6 +3786,38 @@ def test_market_odds_persistence_retains_price_changes_without_duplicate_unchang
     assert movement["price_changed"] is True
 
 
+
+def test_market_odds_movement_reports_line_changes_and_probability_shift():
+    from app.main import persist_market_odds
+
+    start = datetime(2026, 12, 19, 9, tzinfo=timezone.utc)
+    base = {
+        "event_key": "test:nfl:line-shift", "sport": "nfl", "league": "NFL",
+        "event_start_at": start + timedelta(days=1), "market_type": "spread",
+        "market_name": "Point Spread", "selection": "GB", "line_value": 3.5,
+        "odds_american": -110, "bookmaker": "DraftKings", "source": "test",
+        "source_record_id": "line-shift-gb-dk", "snapshot_type": "update",
+        "observed_at": start,
+    }
+    with TestingSessionLocal() as db:
+        assert persist_market_odds(db, [base]) == (1, 0)
+        moved = {
+            **base, "line_value": 4.5, "odds_american": -105,
+            "observed_at": start + timedelta(minutes=15),
+        }
+        assert persist_market_odds(db, [moved]) == (1, 0)
+
+    response = client.get("/api/odds/movement", params={"event_key": "test:nfl:line-shift"})
+    assert response.status_code == 200
+    movement = response.json()["movements"][0]
+    assert movement["opening_line_value"] == 3.5
+    assert movement["line_value"] == 4.5
+    assert movement["line_changed"] is True
+    assert movement["price_changed"] is True
+    assert movement["opening_implied_probability_percent"] == pytest.approx(52.38, abs=0.01)
+    assert movement["current_implied_probability_percent"] == pytest.approx(51.22, abs=0.01)
+
+
 def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     from app.models import MarketOddsSnapshot
 
