@@ -21,3 +21,4 @@ button:disabled{opacity:.65;cursor:wait}.backtest-note{font-size:12px;color:#9aa
 .dfs-panel .smallnote{line-height:1.5}
 @media(max-width:650px){.dfs-controls{grid-template-columns:1fr 1fr}}
 @media(max-width:420px){.dfs-controls{grid-template-columns:1fr}}
+\n.quote-baseline{background:#0e1929;border:1px solid #29384d;border-radius:9px;padding:10px;margin:8px 0}.quote-baseline p{margin:7px 0;font-size:13px}.sports-quotes h4{margin:14px 0 6px}.sports-quotes details{margin-top:12px;color:#9aabc1}.sports-quotes summary{cursor:pointer}\n
