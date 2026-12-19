@@ -8,8 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
-from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
+from .data_sources import PROVIDERS, ProviderError, espn_event_odds, espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MarketOddsSnapshot, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
     BacktestSummary, DataObservationCreate, DataObservationImport, DataObservationRead, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
@@ -121,6 +121,52 @@ def persist_observations(db: Session, observations, batch_size: int = 400) -> tu
             db.add_all(new_records)
         db.commit()
     return inserted, refreshed_or_updated
+
+
+
+
+def persist_market_odds(db: Session, quotes) -> tuple[int, int]:
+    """Upsert current bookmaker quotes by their stable event/market/provider key."""
+    inserted = 0
+    updated = 0
+    rows = [dict(row) for row in quotes]
+    if not rows:
+        return 0, 0
+    source_ids = {row["source_record_id"] for row in rows}
+    stored = db.execute(
+        select(MarketOddsSnapshot)
+        .where(MarketOddsSnapshot.source_record_id.in_(source_ids))
+        .order_by(MarketOddsSnapshot.observed_at.desc())
+    ).scalars().all()
+    existing = {}
+    for record in stored:
+        existing.setdefault(record.source_record_id, record)
+    for row in rows:
+        observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
+        event_start_at = parse_observation_datetime(row.get("event_start_at"))
+        if event_start_at is not None:
+            event_start_at = as_utc(event_start_at)
+        values = {
+            "event_key": row["event_key"], "sport": row["sport"],
+            "league": row.get("league", ""), "event_start_at": event_start_at,
+            "market_type": row["market_type"], "market_name": row["market_name"],
+            "selection": row["selection"], "line_value": row.get("line_value"),
+            "odds_american": row["odds_american"], "bookmaker": row["bookmaker"],
+            "source": row["source"], "snapshot_type": row.get("snapshot_type", "update"),
+            "observed_at": observed_at,
+        }
+        record = existing.get(row["source_record_id"])
+        if record is None:
+            record = MarketOddsSnapshot(source_record_id=row["source_record_id"], **values)
+            db.add(record)
+            existing[row["source_record_id"]] = record
+            inserted += 1
+        else:
+            for field, value in values.items():
+                setattr(record, field, value)
+            updated += 1
+    db.commit()
+    return inserted, updated
 
 
 
@@ -349,6 +395,111 @@ def analyze_matchup(
         "games_in_source_sample": rating_data["games_included"],
         "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Requires complete historical game coverage and both current market prices. No bet is recommended by this endpoint.",
     }
+
+
+
+@app.get("/api/data/espn/{sport}/scoreboard")
+def get_espn_scoreboard(
+    sport: str = Path(pattern="^(nfl|ncaab|nhl|mlb)$"),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+):
+    """Fetch public ESPN scoreboard data to discover current event ids and matchups."""
+    try:
+        return espn_scoreboard(sport, date_value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/data/espn/{sport}/odds/{event_id}")
+def get_espn_event_odds(
+    sport: str = Path(pattern="^(nfl|ncaab|nhl|mlb)$"),
+    event_id: str = Path(min_length=1, max_length=30),
+    home_team: str = Query(default="Home", max_length=100),
+    away_team: str = Query(default="Away", max_length=100),
+    event_start_at: datetime | None = None,
+):
+    """Fetch and normalize public ESPN event prices; missing markets remain absent."""
+    try:
+        result = espn_event_odds(sport, event_id)
+        result["normalized_quotes"] = normalize_espn_odds(
+            result["data"], sport, event_id, home_team, away_team,
+            event_start_at.isoformat() if event_start_at else None, result["checked_at"],
+        )
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/data/espn/{sport}/odds/{event_id}/refresh")
+def refresh_espn_event_odds(
+    sport: str = Path(pattern="^(nfl|ncaab|nhl|mlb)$"),
+    event_id: str = Path(min_length=1, max_length=30),
+    home_team: str = Query(default="Home", max_length=100),
+    away_team: str = Query(default="Away", max_length=100),
+    event_start_at: datetime | None = None,
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Protected import of current ESPN moneyline, spread and total quotes."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = espn_event_odds(sport, event_id)
+        quotes = normalize_espn_odds(
+            result["data"], sport, event_id, home_team, away_team,
+            event_start_at.isoformat() if event_start_at else None, result["checked_at"],
+        )
+        inserted, updated = persist_market_odds(db, quotes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "sport": sport, "event_id": event_id, "provider": result["provider"],
+        "quotes_received": len(quotes), "quotes_inserted": inserted,
+        "quotes_updated": updated, "checked_at": result["checked_at"],
+        "source_url": result["source_url"],
+        "note": "Only markets with valid American prices are stored. ESPN coverage and provider availability vary by event.",
+    }
+
+
+@app.get("/api/odds")
+def list_market_odds(
+    sport: str | None = None,
+    event_key: str | None = None,
+    market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
+    bookmaker: str | None = None,
+    limit: int = Query(default=200, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    """List the latest stored sportsbook quotes for events and markets."""
+    query = select(MarketOddsSnapshot)
+    if sport:
+        query = query.where(MarketOddsSnapshot.sport == sport.lower())
+    if event_key:
+        query = query.where(MarketOddsSnapshot.event_key == event_key)
+    if market_type:
+        query = query.where(MarketOddsSnapshot.market_type == market_type)
+    if bookmaker:
+        query = query.where(MarketOddsSnapshot.bookmaker == bookmaker)
+    rows = db.execute(query.order_by(MarketOddsSnapshot.observed_at.desc()).limit(limit)).scalars().all()
+    return [{
+        "id": row.id, "event_key": row.event_key, "sport": row.sport,
+        "league": row.league, "event_start_at": row.event_start_at,
+        "market_type": row.market_type, "market_name": row.market_name,
+        "selection": row.selection, "line_value": row.line_value,
+        "odds_american": row.odds_american, "bookmaker": row.bookmaker,
+        "source": row.source, "snapshot_type": row.snapshot_type,
+        "observed_at": as_utc(row.observed_at).isoformat(),
+    } for row in rows]
+
 
 
 @app.get("/api/data/quality")
