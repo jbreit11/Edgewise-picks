@@ -1293,7 +1293,7 @@ def test_priority_sports_routes_validate_resource_and_return_provider(monkeypatc
     assert nfl.status_code == 200
     assert nfl.json()["sport"] == "nfl"
 
-    monkeypatch.setattr(main_module, "ncaa_basketball_data", lambda resource, date_value, season: {
+    monkeypatch.setattr(main_module, "ncaa_basketball_data", lambda resource, date_value, season, game_id, stat_path: {
         "provider": "ncaa_api", "sport": "ncaab", "resource": resource, "data": {}
     })
     ncaab = client.get("/api/data/pro/ncaab/scoreboard", params={"date": "2026-12-19"})
