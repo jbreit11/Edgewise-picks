@@ -1769,7 +1769,13 @@ def scan_historical_league_edges(
     rows = db.execute(query.order_by(HistoricalMarketOutcome.event_start_at.asc())).scalars().all()
     grouped = {}
     for row in rows:
-        key = (row.sport, row.league or "Unspecified", row.market_type, row.market_name, row.bookmaker or "Unspecified")
+        # Never pool opposite sides or different handicap/total/prop lines:
+        # doing so can manufacture a profitable-looking segment from unlike bets.
+        key = (
+            row.sport, row.league or "Unspecified", row.market_type,
+            row.market_name, row.selection, row.line_value,
+            row.bookmaker or "Unspecified",
+        )
         grouped.setdefault(key, []).append(row)
 
     def summarize(items):
@@ -1833,7 +1839,8 @@ def scan_historical_league_edges(
         )
         reports.append({
             "sport": key[0], "league": key[1], "market_type": key[2],
-            "market_name": key[3], "bookmaker": key[4], **full_stats,
+            "market_name": key[3], "selection": key[4], "line_value": key[5],
+            "bookmaker": key[6], **full_stats,
             "unique_events_tested": full_event_count,
             "training_unique_events": training_event_count,
             "holdout_unique_events": holdout_event_count,
