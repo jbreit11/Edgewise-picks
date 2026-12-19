@@ -2457,6 +2457,16 @@ def test_player_observation_search_groups_latest_metric_values_by_player():
             entity_id="p-1", entity_name="Jordan Example", metric="rebounds_per_game",
             value_number=7.1, unit="rebounds", source="test-feed", source_record_id="p1-rpg",
             observed_at=stamp, context={"season": 2026}),
+        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+            entity_id="p-1", entity_name="Jordan Example", metric="points",
+            value_number=18, unit="points", source="test-feed", source_record_id="p1-game1-points",
+            event_key="ncaab:game-1", observed_at=stamp,
+            context={"stat_scope": "game", "game_date": "2026-12-17"}),
+        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+            entity_id="p-1", entity_name="Jordan Example", metric="points",
+            value_number=24, unit="points", source="test-feed", source_record_id="p1-game2-points",
+            event_key="ncaab:game-2", observed_at=stamp + timedelta(days=1),
+            context={"stat_scope": "game", "game_date": "2026-12-18"}),
         DataObservation(sport="basketball", league="ncaab", entity_type="team",
             entity_id="t-1", entity_name="Jordan Team", metric="points_per_game",
             value_number=75, unit="points", source="test-feed", source_record_id="team-ppg",
@@ -2474,6 +2484,9 @@ def test_player_observation_search_groups_latest_metric_values_by_player():
     ppg = next(metric for metric in player["metrics"] if metric["metric"] == "points_per_game")
     assert ppg["value_number"] == 20.2
     assert ppg["source"] == "test-feed"
+    assert player["game_count"] == 2
+    assert [game["event_key"] for game in player["game_logs"]] == ["ncaab:game-2", "ncaab:game-1"]
+    assert [game["metrics"][0]["value_number"] for game in player["game_logs"]] == [24, 18]
     assert "not zero" in data["data_note"]
 
 
