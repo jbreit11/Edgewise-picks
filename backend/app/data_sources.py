@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import json
 import math
+import os
 import re
 
 PROVIDERS = [
@@ -104,6 +105,17 @@ PROVIDERS = [
         "url": "https://site.api.espn.com",
     },
     {
+        "id": "sportapi_ai",
+        "name": "SportAPI",
+        "sports": ["soccer", "international_soccer", "basketball", "international_basketball", "hockey", "international_hockey"],
+        "data": ["fixtures", "live_scores", "results", "standings", "teams", "rosters", "lineups", "match_events", "team_stats", "player_stats", "box_scores", "league_leaders"],
+        "access": "Free API key; published free tier allows 1,000 requests/day and 7,000/month",
+        "freshness": "Provider states football live scores refresh every minute and basketball scores every five minutes; hockey games include live state",
+        "limitations": "No bookmaker odds. Coverage depth differs by league; some lower competitions provide only scores/status. Keep the API key server-side and verify current terms/attribution requirements before monetization.",
+        "kind": "live_api",
+        "url": "https://sportapi.ai/docs",
+    },
+    {
         "id": "statsbomb_open_data",
         "name": "StatsBomb Open Data",
         "sports": ["soccer"],
@@ -141,6 +153,128 @@ ESPN_LEAGUES = {
     "nhl": ("hockey", "nhl"),
     "mlb": ("baseball", "mlb"),
 }
+
+
+
+
+SPORTAPI_SPORTS = {"soccer", "basketball", "hockey"}
+
+
+def _get_sportapi_json(path: str, timeout: float = 12.0) -> Any:
+    """Call SportAPI with a server-side key; never expose credentials in returned data."""
+    api_key = os.getenv("SPORTAPI_API_KEY", "").strip()
+    if not api_key:
+        raise ProviderError("SportAPI is not configured yet. Add SPORTAPI_API_KEY to the backend's secret settings after creating a free key.")
+    if not path.startswith("/") or ".." in path:
+        raise ValueError("Invalid SportAPI resource path.")
+    url = "https://sportapi.ai/api" + path
+    request = Request(url, headers={"User-Agent": "EdgewisePicks/0.1", "X-Api-Key": api_key})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            if response.status != 200:
+                raise ProviderError(f"SportAPI returned HTTP {response.status}.")
+            return json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        if exc.code == 401:
+            raise ProviderError("SportAPI rejected the configured key. Check SPORTAPI_API_KEY.") from exc
+        if exc.code == 429:
+            raise ProviderError("SportAPI free-tier request limit was reached. Wait for the quota reset.") from exc
+        raise ProviderError(f"SportAPI returned HTTP {exc.code}.") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ProviderError("SportAPI could not be reached or returned invalid JSON.") from exc
+
+
+def sportapi_leagues(sport: str) -> dict:
+    """Return SportAPI's current league catalog for soccer, basketball or hockey."""
+    if sport not in SPORTAPI_SPORTS:
+        raise ValueError("SportAPI supports soccer, basketball and hockey.")
+    path = {"soccer": "/leagues", "basketball": "/basketball/leagues", "hockey": "/hockey/leagues"}[sport]
+    payload = _get_sportapi_json(path)
+    return {"provider": "sportapi_ai", "sport": sport,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "source_url": "https://sportapi.ai/api" + path,
+            "attribution_required": True, "data": payload,
+            "note": "League availability and statistic depth vary. This source does not provide bookmaker odds."}
+
+
+def sportapi_scoreboard(sport: str, date_value: str, league: str | None = None,
+                        timezone_name: str = "America/Chicago") -> dict:
+    """Fetch a date scoreboard for soccer, basketball or hockey."""
+    if sport not in SPORTAPI_SPORTS:
+        raise ValueError("SportAPI supports soccer, basketball and hockey.")
+    try:
+        datetime.strptime(date_value, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError("Date must use YYYY-MM-DD format.") from exc
+    params = {"tz": timezone_name}
+    if league:
+        params["league"] = league
+    query = "?" + urlencode(params)
+    path = {
+        "soccer": f"/fixtures/date/{date_value}{query}",
+        "basketball": f"/basketball/games/date/{date_value}{query}",
+        "hockey": f"/hockey/games/date/{date_value}{query}",
+    }[sport]
+    payload = _get_sportapi_json(path)
+    return {"provider": "sportapi_ai", "sport": sport, "league_filter": league,
+            "date": date_value, "timezone": timezone_name,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "source_url": "https://sportapi.ai/api" + path,
+            "attribution_required": True, "data": payload,
+            "note": "SportAPI does not provide bookmaker odds. Live/statistical coverage varies by league."}
+
+
+def normalize_sportapi_scoreboard(payload: dict, sport: str, observed_at: str | None = None) -> list[dict]:
+    """Normalize SportAPI soccer, basketball and hockey fixtures to Edgewise observations."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    items = payload.get("data", []) if isinstance(payload, dict) else []
+    rows = []
+    for game in items:
+        if not isinstance(game, dict):
+            continue
+        game_id = str(game.get("id") or game.get("fixture_id") or "")
+        if not game_id:
+            continue
+        league_obj = game.get("league") or game.get("competition") or {}
+        if isinstance(league_obj, dict):
+            league = str(league_obj.get("slug") or league_obj.get("name") or league_obj.get("id") or "unknown")
+            league_name = league_obj.get("name") or league
+        else:
+            league = str(league_obj or "unknown")
+            league_name = league
+        event_key = f"sportapi:{sport}:{league}:{game_id}"
+        start = game.get("start") or game.get("kickoff") or game.get("date") or game.get("datetime")
+        status = game.get("status") or game.get("state") or "Scheduled"
+        if isinstance(status, dict):
+            status = status.get("short") or status.get("name") or status.get("description") or "Scheduled"
+        home = game.get("home") or game.get("home_team") or {}
+        away = game.get("away") or game.get("away_team") or {}
+        rows.append({"sport": sport, "league": league, "event_key": event_key, "event_start_at": start,
+            "entity_type": "event", "entity_id": game_id,
+            "entity_name": f"{away.get('name', 'Away')} at {home.get('name', 'Home')}",
+            "metric": "game_status", "value_number": None, "value_text": str(status), "unit": "",
+            "source": "sportapi_ai", "source_record_id": f"{event_key}:status", "observed_at": timestamp,
+            "context": {"league_name": league_name, "stage": game.get("stage"), "round": game.get("round")}})
+        for side, team in (("home", home), ("away", away)):
+            if not isinstance(team, dict):
+                continue
+            team_id = str(team.get("id") or team.get("slug") or team.get("name") or "")
+            if not team_id:
+                continue
+            raw_score = team.get("score")
+            try:
+                score = float(raw_score) if raw_score not in (None, "") else None
+            except (TypeError, ValueError):
+                score = None
+            if score is None:
+                continue
+            rows.append({"sport": sport, "league": league, "event_key": event_key, "event_start_at": start,
+                "entity_type": "team", "entity_id": team_id, "entity_name": team.get("name") or team_id,
+                "metric": f"{side}_score", "value_number": score, "value_text": None,
+                "unit": "goals" if sport in {"soccer", "hockey"} else "points",
+                "source": "sportapi_ai", "source_record_id": f"{event_key}:{side}_score",
+                "observed_at": timestamp, "context": {"team_slug": team.get("slug"), "periods": team.get("periods")}})
+    return rows
 
 
 
