@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MarketOddsSnapshot, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -406,6 +406,68 @@ def analyze_matchup(
     }
 
 
+
+
+
+@app.get("/api/data/sportapi/{sport}/leagues")
+def get_sportapi_leagues(
+    sport: str = Path(pattern="^(soccer|basketball|hockey)$"),
+):
+    """Fetch SportAPI's live league catalog, including international competitions."""
+    try:
+        return sportapi_leagues(sport)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/data/sportapi/{sport}/scoreboard")
+def get_sportapi_scoreboard(
+    sport: str = Path(pattern="^(soccer|basketball|hockey)$"),
+    date_value: str = Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    league: str | None = Query(default=None, max_length=80),
+    timezone_name: str = Query(default="America/Chicago", alias="tz", max_length=80),
+):
+    """Fetch SportAPI scoreboards with optional league and timezone filters."""
+    try:
+        return sportapi_scoreboard(sport, date_value, league, timezone_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/data/sportapi/{sport}/scoreboard/refresh")
+def refresh_sportapi_scoreboard(
+    sport: str = Path(pattern="^(soccer|basketball|hockey)$"),
+    date_value: str = Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    league: str | None = Query(default=None, max_length=80),
+    timezone_name: str = Query(default="America/Chicago", alias="tz", max_length=80),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Protected ingestion of SportAPI global league results and live score context."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = sportapi_scoreboard(sport, date_value, league, timezone_name)
+        observations = normalize_sportapi_scoreboard(result["data"], sport, result["checked_at"])
+        inserted, skipped = persist_observations(db, observations)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "provider": result["provider"], "sport": sport, "date": date_value,
+        "league_filter": league, "observations_received": len(observations),
+        "observations_inserted": inserted, "observations_already_present": skipped,
+        "checked_at": result["checked_at"], "source_url": result["source_url"],
+        "note": "SportAPI supplies scores/statistics, not bookmaker odds. Quotes must come from a separate permitted odds source.",
+    }
 
 
 @app.get("/api/data/espn/leagues")
