@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Tier = Literal["Lean", "Strong", "Elite"]
 Result = Literal["win", "loss", "push"]
+ParlayCategory = Literal["favorites", "underdogs"]
 STAKE_BY_TIER = {"Lean": 10.0, "Strong": 20.0, "Elite": 30.0}
 
 
@@ -42,3 +43,57 @@ class PickRead(BaseModel):
 
 class SettleRequest(BaseModel):
     result: Result
+
+
+class MoneylineLegCreate(BaseModel):
+    event: str = Field(min_length=1, max_length=200)
+    sport: str = Field(min_length=1, max_length=80)
+    selection: str = Field(min_length=1, max_length=200)
+    odds_american: int
+    event_start_at: datetime
+
+    @field_validator("odds_american")
+    @classmethod
+    def valid_american_odds(cls, value: int) -> int:
+        if value == 0 or abs(value) < 100 or abs(value) > 100000:
+            raise ValueError("American odds must be at least +100 or -100.")
+        return value
+
+
+class MoneylineParlayCreate(BaseModel):
+    category: ParlayCategory
+    stake: float = Field(gt=0, le=100000)
+    legs: list[MoneylineLegCreate]
+
+    @model_validator(mode="after")
+    def validate_category_and_leg_count(self):
+        minimum, maximum = (1, 10) if self.category == "favorites" else (1, 3)
+        if not minimum <= len(self.legs) <= maximum:
+            raise ValueError(f"{self.category.title()} parlays require {minimum} to {maximum} legs.")
+        if self.category == "favorites" and any(leg.odds_american >= 0 for leg in self.legs):
+            raise ValueError("Every Favorites leg must have negative American odds.")
+        if self.category == "underdogs" and any(leg.odds_american <= 0 for leg in self.legs):
+            raise ValueError("Every Underdogs leg must have positive American odds.")
+        return self
+
+
+class MoneylineLegRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    event: str
+    sport: str
+    selection: str
+    odds_american: int
+
+
+class MoneylineParlayRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    category: str
+    stake: float
+    combined_odds_american: int
+    event_start_at: datetime
+    created_at: datetime
+    result: str
+    settled_at: datetime | None
+    legs: list[MoneylineLegRead]
