@@ -7,9 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .models import HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick
+from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick
 from .schemas import (
-    BacktestSummary, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead,
+    BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
     SettleRequest, STAKE_BY_TIER,
 )
 
@@ -297,4 +297,90 @@ def backtest_moneyline_parlays(
             + ("Calculation stopped at 50,000 combinations." if truncated else "All qualifying combinations in the imported dataset were evaluated.")
             + " Results depend on imported coverage, bookmaker, and odds quality; they are not a prediction of future performance."
         ),
+    }
+
+
+@app.post("/api/backtest/markets/import", status_code=status.HTTP_201_CREATED)
+def import_historical_markets(
+    payload: HistoricalMarketImport,
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Historical data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid historical import key is required.")
+    existing = set(db.execute(select(
+        HistoricalMarketOutcome.event_key, HistoricalMarketOutcome.market_type,
+        HistoricalMarketOutcome.market_name, HistoricalMarketOutcome.selection,
+        HistoricalMarketOutcome.line_value, HistoricalMarketOutcome.bookmaker,
+        HistoricalMarketOutcome.is_closing_line,
+    )).all())
+    seen = set(existing)
+    records = []
+    skipped = 0
+    for row in payload.outcomes:
+        key = (row.event_key.strip(), row.market_type, row.market_name.strip(),
+               row.selection.strip(), row.line_value, row.bookmaker.strip(), row.is_closing_line)
+        if key in seen:
+            skipped += 1
+            continue
+        seen.add(key)
+        records.append(HistoricalMarketOutcome(
+            event_key=key[0], sport=row.sport.strip(), league=row.league.strip(),
+            event_start_at=row.event_start_at, market_type=key[1], market_name=key[2],
+            selection=key[3], line_value=key[4], odds_american=row.odds_american,
+            result=row.result, bookmaker=key[5], is_closing_line=key[6],
+        ))
+    db.add_all(records)
+    db.commit()
+    return {"imported": len(records), "skipped_duplicates": skipped}
+
+
+@app.get("/api/backtest/straight-bets", response_model=StraightBacktestSummary)
+def backtest_straight_bets(
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
+    sport: str | None = None,
+    league: str | None = None,
+    stake: float = Query(default=10.0, gt=0, le=100000),
+    db: Session = Depends(get_db),
+):
+    if end_date < start_date:
+        raise HTTPException(status_code=400, detail="End date must be on or after start date.")
+    start = datetime.combine(start_date, datetime.min.time()).replace(tzinfo=timezone.utc)
+    end = datetime.combine(end_date.fromordinal(end_date.toordinal() + 1), datetime.min.time()).replace(tzinfo=timezone.utc)
+    statement = select(HistoricalMarketOutcome).where(
+        HistoricalMarketOutcome.is_closing_line.is_(True),
+        HistoricalMarketOutcome.event_start_at >= start,
+        HistoricalMarketOutcome.event_start_at < end,
+    )
+    if market_type:
+        statement = statement.where(HistoricalMarketOutcome.market_type == market_type)
+    if sport:
+        statement = statement.where(HistoricalMarketOutcome.sport == sport)
+    if league:
+        statement = statement.where(HistoricalMarketOutcome.league == league)
+    rows = list(db.scalars(statement).all())
+    wins = sum(row.result == "win" for row in rows)
+    losses = sum(row.result == "loss" for row in rows)
+    pushes = sum(row.result == "push" for row in rows)
+    decided = wins + losses
+    total_staked = (wins + losses) * stake
+    net_profit = 0.0
+    for row in rows:
+        if row.result == "win":
+            net_profit += stake * (row.odds_american / 100 if row.odds_american > 0 else 100 / abs(row.odds_american))
+        elif row.result == "loss":
+            net_profit -= stake
+    return {
+        "market_type": market_type, "sport": sport, "league": league,
+        "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+        "bets_tested": len(rows), "wins": wins, "losses": losses, "pushes": pushes,
+        "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
+        "total_staked": round(total_staked, 2), "net_profit": round(net_profit, 2),
+        "roi_percent": round(net_profit / total_staked * 100, 2) if total_staked else 0.0,
+        "data_note": "Historical closing-line straight bets only. Both sides are imported as separate selections; spreads, totals, moneylines and player props are analyzed independently. Results depend on imported data coverage and are not a prediction of future performance.",
     }
