@@ -669,14 +669,51 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             except ValueError:
                 event_start = None
             status = "final" if row.get("home_score") not in (None, "") and row.get("away_score") not in (None, "") else "scheduled"
+            schedule_context = {
+                "season": season, "week": week, "gameday": start,
+                "season_type": row.get("season_type"), "game_type": row.get("game_type"),
+                "stadium": row.get("stadium"), "location": row.get("location"),
+                "roof": row.get("roof"), "surface": row.get("surface"),
+                "temperature_f": row.get("temp"), "wind_mph": row.get("wind"),
+                "divisional_game": row.get("div_game"),
+            }
             output.append({
                 "sport": "nfl", "league": "NFL", "event_key": event_key,
                 "event_start_at": event_start, "entity_type": "event", "entity_id": game_id,
                 "entity_name": f"{row.get('away_team', '')} at {row.get('home_team', '')}",
                 "metric": "game_status", "value_number": None, "value_text": status,
                 "unit": "", "source": "nflverse", "source_record_id": f"{event_key}:status",
-                "observed_at": timestamp, "context": {"season": season, "week": week, "gameday": start},
+                "observed_at": timestamp, "context": schedule_context,
             })
+            for field, unit in (("roof", ""), ("surface", ""), ("stadium", ""), ("location", ""),
+                                ("season_type", ""), ("game_type", ""), ("div_game", "")):
+                value = row.get(field)
+                if value not in (None, ""):
+                    output.append({
+                        "sport": "nfl", "league": "NFL", "event_key": event_key,
+                        "event_start_at": event_start, "entity_type": "event", "entity_id": game_id,
+                        "entity_name": f"{row.get('away_team', '')} at {row.get('home_team', '')}",
+                        "metric": f"game_{field}", "value_number": None, "value_text": str(value),
+                        "unit": unit, "source": "nflverse", "source_record_id": f"{event_key}:game_{field}",
+                        "observed_at": timestamp, "context": schedule_context,
+                    })
+            for field, unit in (("temp", "°F"), ("wind", "mph")):
+                raw_value = row.get(field)
+                if raw_value not in (None, ""):
+                    try:
+                        numeric_value = float(raw_value)
+                    except (TypeError, ValueError):
+                        continue
+                    if math.isfinite(numeric_value):
+                        output.append({
+                            "sport": "nfl", "league": "NFL", "event_key": event_key,
+                            "event_start_at": event_start, "entity_type": "event", "entity_id": game_id,
+                            "entity_name": f"{row.get('away_team', '')} at {row.get('home_team', '')}",
+                            "metric": "game_temperature" if field == "temp" else "game_wind",
+                            "value_number": numeric_value, "value_text": None, "unit": unit,
+                            "source": "nflverse", "source_record_id": f"{event_key}:game_{field}",
+                            "observed_at": timestamp, "context": schedule_context,
+                        })
             for side in ("away", "home"):
                 team = row.get(f"{side}_team")
                 score = row.get(f"{side}_score")
@@ -691,7 +728,9 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                         "entity_name": str(team), "metric": f"{side}_score",
                         "value_number": numeric_score, "value_text": None, "unit": "points",
                         "source": "nflverse", "source_record_id": f"{event_key}:{side}_score",
-                        "observed_at": timestamp, "context": {"season": season, "week": week},
+                        "observed_at": timestamp, "context": {**schedule_context, "team": str(team),
+                            "opponent_team": str(row.get("home_team" if side == "away" else "away_team") or ""),
+                            "home_away": side},
                     })
             continue
         player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
