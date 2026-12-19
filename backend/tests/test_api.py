@@ -3305,6 +3305,12 @@ def test_espn_ncaab_boxscore_normalizer_creates_game_scoped_player_observations(
     assert stats["reb"]["value_number"] == 7
     assert stats["ast"]["value_number"] == 5
     assert stats["min"]["value_number"] == pytest.approx(32.25)
+    assert stats["fg_made"]["value_number"] == 8
+    assert stats["fg_attempts"]["value_number"] == 14
+    assert stats["3pt_made"]["value_number"] == 3
+    assert stats["3pt_attempts"]["value_number"] == 6
+    assert stats["ft_made"]["value_number"] == 4
+    assert stats["ft_attempts"]["value_number"] == 4
     assert all(row["context"]["stat_scope"] == "game" for row in rows)
     assert all(row["event_key"] == "espn:ncaab:mens-college-basketball:401777001" for row in rows)
     assert all(row["entity_id"] == "9001" for row in rows)
