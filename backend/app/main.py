@@ -1163,6 +1163,31 @@ def get_player_prop_baseline(
             "hit_rate_under": round(under / len(sample) * 100, 1) if line is not None else None,
             "push_rate": round(pushes / len(sample) * 100, 1) if line is not None else None,
         }
+    opponent_groups = {}
+    for row in games:
+        context = row.context or {}
+        opponent_id = context.get("opponent_team_id")
+        opponent_name = context.get("opponent_team") or opponent_id
+        if not opponent_id and not opponent_name:
+            continue
+        split_key = (str(opponent_id or opponent_name), str(context.get("home_away") or "unknown"))
+        group = opponent_groups.setdefault(split_key, {
+            "opponent_team_id": str(opponent_id) if opponent_id is not None else None,
+            "opponent_team": str(opponent_name) if opponent_name is not None else "Unknown opponent",
+            "home_away": str(context.get("home_away") or "unknown"),
+            "values": [],
+        })
+        group["values"].append(float(row.value_number))
+    opponent_splits = []
+    for group in opponent_groups.values():
+        opponent_splits.append({
+            "opponent_team_id": group["opponent_team_id"],
+            "opponent_team": group["opponent_team"],
+            "home_away": group["home_away"],
+            **summarize(group["values"]),
+        })
+    opponent_splits.sort(key=lambda item: (-item["games"], item["opponent_team"].lower()))
+
     recent_five = values[:5]
     previous_five = values[5:10]
     variance = (sum((value - (sum(values) / len(values))) ** 2 for value in values) / (len(values) - 1)) if len(values) > 1 else None
@@ -1195,6 +1220,7 @@ def get_player_prop_baseline(
             "note": "Variation and streak describe this sample only; they do not imply future performance."
         },
         "recent_trend": trend,
+        "opponent_splits": opponent_splits,
         "workload": workload,
         "games": [
             {"event_key": row.event_key, "value": row.value_number, "observed_at": as_utc(row.observed_at).isoformat(),
