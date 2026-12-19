@@ -116,3 +116,12 @@ MLB player-stat responses now also include `normalized_observations`: numeric se
 #### Protected MLB scoreboard refresh
 
 `POST /api/data/mlb/scoreboard/refresh?date=2026-07-04` retrieves the official MLB schedule/scoreboard and stores normalized event status plus home/away team scores in the shared observation store. It requires the server-side `HISTORICAL_IMPORT_KEY` in the `X-Import-Key` header. Repeat refreshes create new timestamped observations when the provider data is observed again; exact duplicate imports are skipped. This is callable on demand; it is not a continuously running feed or scheduled refresh until a hosted scheduler is configured.
+
+
+## Scheduled MLB scoreboard collection
+
+A GitHub Actions workflow at `.github/workflows/refresh-mlb-scoreboard.yml` is configured to run every 15 minutes and can also be started manually. After the backend is hosted, add two GitHub repository Actions secrets:
+- `EDGEWISE_API_URL`: the base URL of the hosted Edgewise API, without a trailing slash.
+- `HISTORICAL_IMPORT_KEY`: the same strong secret configured on the backend.
+
+Until both secrets are present, the workflow safely skips rather than attempting an unauthenticated request. It uses the current Eastern Time calendar date for MLB's schedule. The workflow only refreshes MLB scoreboard data; other sports and player/roster refresh schedules still need provider-specific workflows and hosting.
