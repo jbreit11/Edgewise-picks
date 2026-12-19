@@ -278,7 +278,7 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
 def _espn_odds_row(sport, event_key, event_start_at, market_type, market_name,
                    selection, line_value, odds_american, bookmaker, observed_at):
     safe_line = "none" if line_value is None else str(line_value)
-    source_id = f"{event_key}:{bookmaker}:{market_type}:{selection}:{safe_line}"
+    source_id = f"{event_key}:{bookmaker}:{market_type}:{selection}:{safe_line}:{observed_at}"
     return {
         "sport": sport, "league": ESPN_LEAGUES[sport][1], "event_key": event_key,
         "event_start_at": event_start_at, "market_type": market_type,
