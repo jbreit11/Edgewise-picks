@@ -10,20 +10,37 @@ const stakes:Record<Tier,number>={Lean:10,Strong:20,Elite:30};
 function americanOdds(value:string){const n=Number(value);return Number.isInteger(n)&&n!==0?n:null;}
 function impliedProbability(value:string){const n=americanOdds(value);if(n===null)return null;return n>0?100/(n+100):Math.abs(n)/(Math.abs(n)+100);}
 function profitOnWin(stake:number,value:string){const n=americanOdds(value);if(n===null)return null;return n>0?stake*n/100:stake*100/Math.abs(n);}
+function readSavedBankroll(){
+ try{const raw=localStorage.getItem('ew-bankroll');if(raw===null)return 1000;const value=Number(raw);return Number.isFinite(value)&&value>=0?value:1000;}catch{return 1000;}
+}
+function isSavedPick(value:unknown):value is Pick{
+ if(!value||typeof value!=='object')return false;
+ const p=value as Partial<Pick>;
+ return typeof p.id==='string'&&typeof p.event==='string'&&typeof p.sport==='string'&&
+  typeof p.market==='string'&&typeof p.selection==='string'&&typeof p.odds==='string'&&
+  typeof p.tier==='string'&&['Lean','Strong','Elite'].includes(p.tier)&&
+  typeof p.stake==='number'&&Number.isFinite(p.stake)&&
+  ['Pending','Win','Loss','Push'].includes(String(p.status))&&
+  typeof p.createdAt==='string'&&typeof p.startsAt==='string';
+}
+function readSavedPicks():Pick[]{
+ try{const parsed=JSON.parse(localStorage.getItem('ew-picks')||'[]');return Array.isArray(parsed)?parsed.filter(isSavedPick):[];}catch{return [];}
+}
+function saveLocal(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* Keep the current session usable if browser storage is unavailable. */}}
 export default function App(){
- const [bankroll,setBankroll]=useState(()=>Number(localStorage.getItem('ew-bankroll')||1000));
- const [picks,setPicks]=useState<Pick[]>(()=>JSON.parse(localStorage.getItem('ew-picks')||'[]'));
+ const [bankroll,setBankroll]=useState(readSavedBankroll);
+ const [picks,setPicks]=useState<Pick[]>(readSavedPicks);
  const [tab,setTab]=useState<'Overview'|'Picks'|'Performance'|'Parlays'|'Backtest'|'Sports Data'|'Edge Lab'>('Overview');
  const [form,setForm]=useState({event:'',sport:'Basketball',market:'Spread',selection:'',odds:'-110',lineValue:'',tier:'Lean' as Tier,startsAt:''});
  const [error,setError]=useState('');
  const [clock,setClock]=useState(Date.now());
  useEffect(()=>{const timer=window.setInterval(()=>setClock(Date.now()),30000);return()=>window.clearInterval(timer);},[]);
- useEffect(()=>{localStorage.setItem('ew-bankroll',String(bankroll));},[bankroll]);
- useEffect(()=>{localStorage.setItem('ew-picks',JSON.stringify(picks));},[picks]);
+ useEffect(()=>{saveLocal('ew-bankroll',String(bankroll));},[bankroll]);
+ useEffect(()=>{saveLocal('ew-picks',JSON.stringify(picks));},[picks]);
  const settled=picks.filter(p=>p.status!=='Pending');
  const realSettled=settled.filter(p=>p.id!=='demo');
  const wins=realSettled.filter(p=>p.status==='Win').length, losses=realSettled.filter(p=>p.status==='Loss').length;
- const winRate=realSettled.length?wins/realSettled.length*100:0;
+ const decidedPicks=wins+losses;const winRate=decidedPicks?wins/decidedPicks*100:0;
  const net=realSettled.reduce((s,p)=>s+(p.status==='Win'?(profitOnWin(p.stake,p.odds)??0):p.status==='Loss'?-p.stake:0),0);
  const realPicks=picks.filter(p=>p.id!=='demo');
  const groupStats=(key:'tier'|'sport'|'market')=>{const groups=new Map<string,Pick[]>();realSettled.forEach(p=>{const label=String(p[key]||'Unspecified');groups.set(label,[...(groups.get(label)||[]),p]);});return [...groups.entries()].map(([name,items])=>{const w=items.filter(p=>p.status==='Win').length,l=items.filter(p=>p.status==='Loss').length,push=items.filter(p=>p.status==='Push').length;const profit=items.reduce((s,p)=>s+(p.status==='Win'?(profitOnWin(p.stake,p.odds)??0):p.status==='Loss'?-p.stake:0),0);const risk=items.filter(p=>p.status!=='Push').reduce((s,p)=>s+p.stake,0);return {name,total:items.length,w,l,push,rate:w+l?(w/(w+l))*100:0,profit,roi:risk?profit/risk*100:0};}).sort((a,b)=>b.total-a.total);};
@@ -35,7 +52,7 @@ export default function App(){
  return <main className="shell"><header><div><div className="eyebrow">SPORTS ANALYTICS & TRACKING</div><h1>EDGEWISE <span>PICKS</span></h1><p className="muted">Make the pick. Record the line. Measure the results.</p></div><div className="bankroll"><label>Bankroll ($)</label><input aria-label="Bankroll" type="number" min="0" value={bankroll} onChange={e=>setBankroll(Math.max(0,Number(e.target.value)))}/></div></header>
  <nav>{(['Overview','Picks','Sports Data','Edge Lab','Parlays','Performance','Backtest'] as const).map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav>
  <section className="tiers"><div><small>LEAN</small><b>$10</b></div><div><small>STRONG</small><b>$20</b></div><div><small>ELITE</small><b>$30</b></div><p>Fixed starting stakes per pick</p></section>
- {tab==='Overview'&&<><section className="stats"><article><small>RECORDED PICKS</small><strong>{realPicks.length}</strong></article><article><small>WIN RATE</small><strong>{realSettled.length?winRate.toFixed(1)+'%':'—'}</strong></article><article><small>NET RESULT</small><strong className={net>=0?'positive':'negative'}>{realSettled.length?(net>=0?'+':'')+'$'+net.toFixed(2):'—'}</strong></article></section><section className="panel"><h2>Add a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><h2>Latest picks</h2><PickList rows={rows.slice(0,5)} settle={settle} now={clock}/></section><BackupTools/></>}
+ {tab==='Overview'&&<><section className="stats"><article><small>RECORDED PICKS</small><strong>{realPicks.length}</strong></article><article><small>WIN RATE</small><strong>{decidedPicks?winRate.toFixed(1)+'%':'—'}</strong></article><article><small>NET RESULT</small><strong className={net>=0?'positive':'negative'}>{realSettled.length?(net>=0?'+':'')+'$'+net.toFixed(2):'—'}</strong></article></section><section className="panel"><h2>Add a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><h2>Latest picks</h2><PickList rows={rows.slice(0,5)} settle={settle} now={clock}/></section><BackupTools/></>}
  {tab==='Picks'&&<><section className="panel"><h2>Record a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><div className="panelhead"><h2>Pick ledger</h2><button type="button" onClick={exportPicks}>Export CSV</button></div><PickList rows={rows} settle={settle} now={clock}/></section></>}
  {tab==='Sports Data'&&<SportsDataCenter/>}
  {tab==='Edge Lab'&&<EdgeLab/>}
