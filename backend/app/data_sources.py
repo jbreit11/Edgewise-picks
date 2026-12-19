@@ -4,6 +4,8 @@ These adapters intentionally expose source attribution and limitations. They do 
 pretend that every sport has the same depth of free data.
 """
 from datetime import datetime, timezone
+from csv import DictReader
+from io import StringIO
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -60,12 +62,34 @@ PROVIDERS = [
         "id": "nflverse",
         "name": "nflverse",
         "sports": ["nfl"],
-        "data": ["historical_play_by_play", "player_stats", "rosters", "schedules"],
-        "access": "Free open data",
-        "freshness": "Historical and season data; not a real-time sportsbook feed",
-        "limitations": "NFL only. Dataset-specific licensing and refresh cadence apply.",
+        "data": ["play_by_play", "weekly_player_stats", "rosters", "injury_reports", "depth_charts", "schedules", "historical_lines"],
+        "access": "Free public CSV releases; no API key",
+        "freshness": "Schedules update frequently on game days; injuries, rosters and depth charts update on scheduled source workflows",
+        "limitations": "Community-maintained data, not a licensed live odds feed. Availability depends on source publication and corrections; verify timestamps.",
         "kind": "open_data",
         "url": "https://github.com/nflverse/nflverse-data",
+    },
+    {
+        "id": "ncaa_api",
+        "name": "NCAA.com community API",
+        "sports": ["ncaab"],
+        "data": ["scores", "schedules", "rankings", "team_stats", "player_stats", "brackets", "game_details"],
+        "access": "Free public community-hosted API; no API key",
+        "freshness": "Depends on NCAA.com publication and community service availability",
+        "limitations": "Unofficial wrapper around NCAA.com pages; public instance rate-limited to 3 requests per second. Host our own instance if reliability becomes a problem.",
+        "kind": "community_api",
+        "url": "https://github.com/henrygd/ncaa-api",
+    },
+    {
+        "id": "nhl_web_api",
+        "name": "NHL Web API",
+        "sports": ["nhl"],
+        "data": ["scores", "schedules", "standings", "rosters", "boxscores", "play_by_play", "player_profiles", "skater_leaders", "goalie_leaders"],
+        "access": "Public no-key endpoints currently accessible",
+        "freshness": "Live game and schedule data; endpoint behavior and availability can change",
+        "limitations": "Undocumented public web endpoints, not a contractual commercial API. Verify usage terms and stability before monetization.",
+        "kind": "public_web_api",
+        "url": "https://api-web.nhle.com/v1",
     },
     {
         "id": "statsbomb_open_data",
@@ -122,6 +146,113 @@ def scoreboard(sport: str, date_value: str | None = None) -> dict:
         "attribution_required": provider == "sportscore",
         "data": payload,
         "note": "Raw provider response is returned with source and retrieval time. Confirm event status and timestamps before using it for betting decisions.",
+    }
+
+
+
+def _get_csv_rows(url: str, timeout: float = 20.0) -> list[dict]:
+    """Fetch a CSV release and return rows as dictionaries."""
+    request = Request(url, headers={"User-Agent": "EdgewisePicks/0.1 (sports data research)"})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            if response.status != 200:
+                raise ProviderError(f"Provider returned HTTP {response.status}.")
+            content = response.read().decode("utf-8-sig")
+        return list(DictReader(StringIO(content)))
+    except HTTPError as exc:
+        raise ProviderError(f"Provider returned HTTP {exc.code}.") from exc
+    except (URLError, TimeoutError, UnicodeDecodeError) as exc:
+        raise ProviderError("Provider CSV could not be reached or decoded.") from exc
+
+
+def nflverse_data(resource: str, season: int | None = None) -> dict:
+    """Fetch free NFL season, schedule, stat, injury and depth-chart CSV releases."""
+    resource_paths = {
+        "schedules": "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
+        "player_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_{season}.csv",
+        "injuries": f"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_{season}.csv",
+        "depth_charts": f"https://github.com/nflverse/nflverse-data/releases/download/depth_charts/depth_charts_{season}.csv",
+        "rosters": f"https://github.com/nflverse/nflverse-data/releases/download/rosters/roster_{season}.csv",
+    }
+    if resource not in resource_paths:
+        raise ValueError("NFL resource must be schedules, player_stats, injuries, depth_charts, or rosters.")
+    if resource != "schedules" and (season is None or season < 2001 or season > 2100):
+        raise ValueError("A valid season is required for this NFL resource.")
+    url = resource_paths[resource]
+    rows = _get_csv_rows(url)
+    return {
+        "provider": "nflverse", "sport": "nfl", "resource": resource,
+        "season": season, "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url, "row_count": len(rows), "data": rows,
+        "attribution_required": True,
+        "note": "Free community-maintained NFL dataset. Check row timestamps and source update schedule; not a live sportsbook odds feed.",
+    }
+
+
+def ncaa_basketball_data(resource: str, date_value: str | None = None, season: int | None = None) -> dict:
+    """Fetch NCAA men's Division I basketball scores, schedules or rankings."""
+    base = "https://ncaa-api.henrygd.me"
+    if resource == "scoreboard":
+        day = datetime.strptime(date_value, "%Y-%m-%d") if date_value else datetime.now(timezone.utc)
+        path = f"/scoreboard/basketball-men/d1/{day:%Y/%m/%d}/all-conf"
+    elif resource == "schedule":
+        day = datetime.strptime(date_value, "%Y-%m-%d") if date_value else datetime.now(timezone.utc)
+        path = f"/schedule/basketball-men/d1/{day:%Y/%m}"
+    elif resource == "rankings":
+        year = season or datetime.now(timezone.utc).year
+        path = f"/rankings/basketball-men/d1/{year}"
+    elif resource == "schools":
+        path = "/schools-index"
+    else:
+        raise ValueError("NCAA basketball resource must be scoreboard, schedule, rankings, or schools.")
+    url = f"{base}{path}"
+    payload = _get_json(url)
+    return {
+        "provider": "ncaa_api", "sport": "ncaab", "resource": resource,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url, "attribution_required": True, "data": payload,
+        "note": "Community API wrapping NCAA.com pages; public service is rate-limited to 3 requests per second per IP.",
+    }
+
+
+def nhl_data(resource: str, date_value: str | None = None, game_id: int | None = None,
+             team: str | None = None, player_id: int | None = None) -> dict:
+    """Fetch NHL scores, schedules, standings, rosters, game details and leaders."""
+    base = "https://api-web.nhle.com/v1"
+    if resource == "score":
+        day = date_value or datetime.now(timezone.utc).date().isoformat()
+        path = f"/score/{day}"
+    elif resource == "schedule":
+        day = date_value or datetime.now(timezone.utc).date().isoformat()
+        path = f"/schedule/{day}"
+    elif resource == "standings":
+        path = "/standings/now"
+    elif resource == "roster":
+        if not team:
+            raise ValueError("A three-letter NHL team abbreviation is required.")
+        path = f"/roster/{team.upper()}/current"
+    elif resource in {"boxscore", "play_by_play", "landing"}:
+        if not game_id:
+            raise ValueError("An NHL game id is required.")
+        suffix = {"boxscore": "boxscore", "play_by_play": "play-by-play", "landing": "landing"}[resource]
+        path = f"/gamecenter/{game_id}/{suffix}"
+    elif resource == "player":
+        if not player_id:
+            raise ValueError("An NHL player id is required.")
+        path = f"/player/{player_id}/landing"
+    elif resource == "skater_leaders":
+        path = "/skater-stats-leaders/current"
+    elif resource == "goalie_leaders":
+        path = "/goalie-stats-leaders/current"
+    else:
+        raise ValueError("Unsupported NHL resource.")
+    url = f"{base}{path}"
+    payload = _get_json(url)
+    return {
+        "provider": "nhl_web_api", "sport": "nhl", "resource": resource,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url, "attribution_required": True, "data": payload,
+        "note": "Public NHL web endpoint; not a contractual commercial API. Verify endpoint availability and reuse terms.",
     }
 
 
