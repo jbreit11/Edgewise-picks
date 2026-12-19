@@ -1579,6 +1579,7 @@ def test_nhl_skater_and_goalie_leaders_normalize_player_metrics():
     metrics = {row["metric"]: row["value_number"] for row in skaters}
     assert metrics["goals"] == 24
     assert metrics["assists"] == 38
+    assert metrics["gamesplayed"] == 40
     assert all(row["entity_name"] == "Connor McDavid" for row in skaters)
     assert all(row["context"]["team"] == "EDM" for row in skaters)
 
