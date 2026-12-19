@@ -162,3 +162,13 @@ The current development priority is NFL, NCAA men's Division I basketball (NCAAB
 - The NHL web endpoints are publicly reachable but undocumented and not a contractual commercial feed. Their stability and reuse terms must be verified before monetization.
 
 These routes provide source access and initial normalized storage, not finished predictions. The next work is to ingest NCAAB game results into the common observation schema, schedule safe refreshes, build feature sets from historical results, and connect those features to the pick engine. Live sportsbook odds, verified player prop markets, injury/news coverage, and a validated prediction model remain separate work.
+
+
+### Normalized scoreboard ingestion and first analysis layer
+
+- Protected NCAAB scoreboard refresh: `POST /api/data/pro/ncaab/scoreboard/refresh?date=YYYY-MM-DD` with `X-Import-Key`. It stores event status and home/away scores in the shared observation table.
+- NHL scoreboard refresh stores game status and home/away scores. NFL schedule, injury, depth-chart, roster and weekly player-stat refreshes use the same normalized observation store.
+- GitHub Actions workflow `.github/workflows/refresh-priority-sports.yml` is configured for NHL score refreshes every 10 minutes, NCAAB scoreboards every 20 minutes, and NFL data once daily. It requires repository secrets `EDGEWISE_API_URL` and `HISTORICAL_IMPORT_KEY`; without them it intentionally skips collection. This workflow does not itself provide backend hosting.
+- `GET /api/analysis/team-ratings?sport=nfl|ncaab|nhl` calculates transparent Elo ratings from completed games already stored. It only uses events with final statuses and both team scores.
+- `GET /api/analysis/matchup?sport=...&home_team_id=...&away_team_id=...&home_odds_american=...&away_odds_american=...` returns exploratory Elo probabilities, de-vigged market probabilities and percentage-point differences. It requires at least five completed games per team by default before marking a matchup eligible for further pick ranking.
+- These Elo outputs are a first research baseline, not a validated betting model or an automatic bet recommendation. Calibration, season resets, opponent strength adjustments, venue-specific effects, player availability, market movement, and walk-forward testing still need implementation.
