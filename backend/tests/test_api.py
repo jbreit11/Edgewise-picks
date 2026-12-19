@@ -1608,3 +1608,44 @@ def test_nhl_leader_refresh_is_protected_and_persists_stats(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["observations_inserted"] == 2
+
+
+def test_ncaab_stats_normalizer_handles_team_and_individual_rows():
+    teams = data_sources.normalize_ncaab_stats({
+        "data": [
+            {"teamId": 100, "teamName": "Example University", "ppg": "82.4", "rebounds": "38.1"},
+        ]
+    }, "team/28", 2026, "2026-12-19T12:00:00+00:00")
+    assert {row["metric"]: row["value_number"] for row in teams} == {"ppg": 82.4, "rebounds": 38.1}
+    assert all(row["entity_type"] == "team" for row in teams)
+
+    players = data_sources.normalize_ncaab_stats({
+        "players": [
+            {"playerId": 44, "playerName": "Example Guard", "statName": "Points Per Game", "statValue": "21.7"},
+        ]
+    }, "individual/20", 2026)
+    assert players[0]["entity_id"] == "44"
+    assert players[0]["entity_name"] == "Example Guard"
+    assert players[0]["metric"] == "points_per_game"
+    assert players[0]["value_number"] == 21.7
+
+
+def test_ncaab_stats_refresh_requires_category_and_stores_rows(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "ncaa_basketball_data", lambda resource, date_value, season, game_id, stat_path: {
+        "provider": "ncaa_api", "source_url": "https://example.test/ncaastats",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "data": {"data": [{"teamId": 100, "teamName": "Example University", "ppg": "82.4"}]},
+    })
+    missing = client.post(
+        "/api/data/pro/ncaab/stats/refresh",
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert missing.status_code == 400
+    response = client.post(
+        "/api/data/pro/ncaab/stats/refresh",
+        params={"season": 2026, "stat_path": "team/28"},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 1
