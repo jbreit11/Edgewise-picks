@@ -1044,6 +1044,63 @@ def search_player_observations(
     }
 
 
+@app.get("/api/data/players/{player_id}/prop-baseline")
+def get_player_prop_baseline(
+    player_id: str = Path(min_length=1, max_length=120),
+    sport: str = Query(min_length=2, max_length=80),
+    metric: str = Query(min_length=1, max_length=100),
+    line: float | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Summarize observed game logs for research; this is not a probability forecast."""
+    rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.entity_type == "player",
+            DataObservation.entity_id == player_id,
+            DataObservation.sport == sport.strip().lower(),
+            DataObservation.metric == metric.strip().lower(),
+            DataObservation.event_key.is_not(None),
+        ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(2000)
+    ).scalars().all()
+    by_event = {}
+    for row in rows:
+        if (row.context or {}).get("stat_scope") != "game" or row.value_number is None:
+            continue
+        by_event.setdefault(row.event_key, row)
+    games = sorted(by_event.values(), key=lambda row: (as_utc(row.observed_at), row.id), reverse=True)[:limit]
+    values = [float(row.value_number) for row in games]
+    def summarize(sample):
+        if not sample:
+            return {"games": 0, "average": None, "median": None, "minimum": None, "maximum": None,
+                    "hit_rate_over": None, "hit_rate_under": None, "push_rate": None}
+        ordered = sorted(sample)
+        middle = len(ordered) // 2
+        median = ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+        over = sum(value > line for value in sample) if line is not None else None
+        under = sum(value < line for value in sample) if line is not None else None
+        pushes = sum(value == line for value in sample) if line is not None else None
+        return {
+            "games": len(sample), "average": round(sum(sample) / len(sample), 3),
+            "median": round(median, 3), "minimum": min(sample), "maximum": max(sample),
+            "hit_rate_over": round(over / len(sample) * 100, 1) if line is not None else None,
+            "hit_rate_under": round(under / len(sample) * 100, 1) if line is not None else None,
+            "push_rate": round(pushes / len(sample) * 100, 1) if line is not None else None,
+        }
+    return {
+        "player_id": player_id, "sport": sport.strip().lower(), "metric": metric.strip().lower(),
+        "line": line, "games_available": len(values), "games": [
+            {"event_key": row.event_key, "value": row.value_number, "observed_at": as_utc(row.observed_at).isoformat(),
+             "game_date": (row.context or {}).get("game_date") or (row.context or {}).get("game_date_utc"),
+             "source": row.source}
+            for row in games
+        ],
+        "last_5": summarize(values[:5]), "last_10": summarize(values[:10]),
+        "all_returned_games": summarize(values),
+        "data_note": "Descriptive results from ingested game-level observations only. Hit rates are historical sample frequencies, not predictive probabilities; opponent, minutes, role, injuries and market price are not adjusted.",
+    }
+
+
 @app.get("/api/data/providers")
 def list_data_providers():
     """List known free sources and their coverage/limitations."""
