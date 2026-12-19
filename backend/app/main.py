@@ -50,6 +50,26 @@ def parse_observation_datetime(value):
     raise ValueError("Observation timestamps must be ISO-formatted datetimes.")
 
 
+def existing_observation_keys(db: Session, observations) -> set:
+    """Fetch only potentially duplicate source records, not the full observation table."""
+    def value(row, field):
+        return getattr(row, field) if hasattr(row, field) else row.get(field)
+
+    record_ids = {str(value(row, "source_record_id")).strip() for row in observations}
+    sources = {str(value(row, "source")).strip().lower() for row in observations}
+    if not record_ids or not sources:
+        return set()
+    stored = db.execute(select(
+        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
+        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
+        DataObservation.observed_at,
+    ).where(
+        DataObservation.source_record_id.in_(record_ids),
+        DataObservation.source.in_(sources),
+    )).all()
+    return set(stored)
+
+
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
     """95% Wilson score interval for win rate; pushes are excluded."""
     n = wins + losses
@@ -94,11 +114,7 @@ def import_data_observations(
     if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
         raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
 
-    existing = set(db.execute(select(
-        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
-        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
-        DataObservation.observed_at,
-    )).all())
+    existing = existing_observation_keys(db, payload.observations)
     seen = set(existing)
     records = []
     skipped = 0
@@ -338,11 +354,7 @@ def refresh_mlb_player_stats(
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     observations = result.get("normalized_observations", [])
-    existing = set(db.execute(select(
-        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
-        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
-        DataObservation.observed_at,
-    )).all())
+    existing = existing_observation_keys(db, observations)
     inserted = 0
     for row in observations:
         observed_at = parse_observation_datetime(row["observed_at"])
@@ -406,11 +418,7 @@ def refresh_mlb_team_roster(
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     observations = result.get("normalized_observations", [])
-    existing = set(db.execute(select(
-        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
-        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
-        DataObservation.observed_at,
-    )).all())
+    existing = existing_observation_keys(db, observations)
     inserted = 0
     for row in observations:
         observed_at = parse_observation_datetime(row["observed_at"])
