@@ -2456,7 +2456,7 @@ def test_nhl_roster_normalizer_discovers_players_and_positions():
         payload, "edm", observed_at="2026-12-19T12:00:00+00:00"
     )
     players = {row["entity_id"]: row for row in rows if row["metric"] == "position"}
-    assert set(players) == {"8478402", "8477934", "847997 familiar"}
+    assert set(players) == {"8478402", "8477934", "8479971"}
     assert players["8478402"]["entity_name"] == "Connor McDavid"
     assert players["8478402"]["value_text"] == "C"
     assert players["8478402"]["context"]["team"] == "EDM"
