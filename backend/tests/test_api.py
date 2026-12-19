@@ -1003,3 +1003,51 @@ def test_mlb_stats_normalizer_outputs_import_ready_player_observations():
     assert by_metric["home_runs"]["entity_type"] == "player"
     assert by_metric["home_runs"]["source"] == "mlb_stats_api"
     assert by_metric["home_runs"]["context"]["games_played"] == 120
+
+
+
+def test_mlb_stats_normalized_rows_can_be_imported_into_observation_store(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    observation = {
+        "sport": "baseball",
+        "league": "MLB",
+        "event_key": "",
+        "event_start_at": None,
+        "entity_type": "player",
+        "entity_id": "660271",
+        "entity_name": "",
+        "metric": "home_runs",
+        "value_number": 31,
+        "value_text": None,
+        "unit": "",
+        "source": "mlb_stats_api",
+        "source_record_id": "660271:2026:hitting:season:home_runs",
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "context": {"season": "2026", "group": "hitting", "split": "season", "games_played": 120},
+    }
+    monkeypatch.setattr(
+        main_module,
+        "mlb_player_stats",
+        lambda person_id, season, group, stats: {
+            "provider": "mlb_stats_api",
+            "normalized_observations": [observation],
+        },
+    )
+    fetched = client.get(
+        "/api/data/mlb/player/660271/stats",
+        params={"season": 2026, "group": "hitting"},
+    )
+    assert fetched.status_code == 200
+    imported = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "test-secret"},
+        json={"observations": fetched.json()["normalized_observations"]},
+    )
+    assert imported.status_code == 201
+    assert imported.json()["imported"] == 1
+    saved = client.get(
+        "/api/data/observations",
+        params={"sport": "baseball", "entity_id": "660271", "metric": "home_runs"},
+    )
+    assert saved.status_code == 200
+    assert saved.json()[0]["value_number"] == 31
