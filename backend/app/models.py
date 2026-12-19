@@ -17,6 +17,7 @@ class Pick(Base):
     market: Mapped[str] = mapped_column(String(120), nullable=False)
     selection: Mapped[str] = mapped_column(String(200), nullable=False)
     odds_american: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     tier: Mapped[str] = mapped_column(String(20), nullable=False)
     stake: Mapped[float] = mapped_column(Float, nullable=False)
     event_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -84,3 +85,16 @@ class HistoricalMarketOutcome(Base):
     result: Mapped[str] = mapped_column(String(10), nullable=False)
     bookmaker: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     is_closing_line: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+
+class PickOddsSnapshot(Base):
+    __tablename__ = "pick_odds_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    pick_id: Mapped[int] = mapped_column(ForeignKey("picks.id"), index=True, nullable=False)
+    bookmaker: Mapped[str] = mapped_column(String(100), nullable=False)
+    source: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    odds_american: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    snapshot_type: Mapped[str] = mapped_column(String(20), default="update", nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
