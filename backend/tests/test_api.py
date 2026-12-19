@@ -1009,6 +1009,18 @@ def test_data_observation_import_deduplicates_and_preserves_provenance(monkeypat
     assert saved["context"]["sample_size"] == 20
 
 
+def test_data_observation_import_rejects_timezone_naive_timestamps(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    row = sample_observation(observed_at="2026-12-19T12:00:00")
+    response = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "test-secret"},
+        json={"observations": [row]},
+    )
+    assert response.status_code == 422
+    assert "timezone" in response.text.lower()
+
+
 def test_data_observation_import_rejects_missing_metric_value(monkeypatch):
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
     row = sample_observation(value_number=None, value_text=None)
