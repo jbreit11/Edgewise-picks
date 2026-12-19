@@ -823,6 +823,8 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     continue
                 if not math.isfinite(number):
                     continue
+                if resource == "snap_counts" and metric.endswith("_pct") and 0 <= number <= 1:
+                    number *= 100
                 output.append({
                     "sport": "nfl", "league": "NFL",
                     "event_key": f"nfl:{game_id}" if game_id else "",
