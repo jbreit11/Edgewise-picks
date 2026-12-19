@@ -1142,6 +1142,24 @@ def normalize_espn_ncaab_boxscore(payload: dict, event_id: str,
                     if not metric:
                         continue
                     text_value = str(raw_value).strip()
+                    if re.fullmatch(r"\d{1,3}-\d{1,3}", text_value) and key.casefold() in {"fg", "3pt", "ft"}:
+                        made, attempted = (int(part) for part in text_value.split("-", 1))
+                        for suffix, split_value in (("made", made), ("attempts", attempted)):
+                            split_metric = f"{metric}_{suffix}"
+                            output.append({
+                                "sport": "ncaab", "league": "NCAA Men's Division I",
+                                "event_key": event_key, "event_start_at": payload.get("header", {}).get("competitions", [{}])[0].get("date") if isinstance(payload.get("header"), dict) else None,
+                                "entity_type": "player", "entity_id": str(player_id),
+                                "entity_name": str(player_name), "metric": split_metric,
+                                "value_number": float(split_value), "value_text": None, "unit": "attempts",
+                                "source": "espn_public_data",
+                                "source_record_id": f"{event_key}:{player_id}:{split_metric}:{timestamp}"[:180],
+                                "observed_at": timestamp,
+                                "context": {"stat_scope": "game", "game_id": str(event_id),
+                                            "team_id": team_id, "team": team_name,
+                                            "stat_group": group.get("name") or group.get("displayName")},
+                            })
+                        continue
                     unit = "%" if text_value.endswith("%") else ""
                     numeric_text = text_value[:-1].strip() if unit else text_value
                     if re.fullmatch(r"\d{1,2}:\d{2}", numeric_text):
