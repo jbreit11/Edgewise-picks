@@ -1,4 +1,4 @@
-name: Refresh NFL and NHL data
+name: Refresh NFL, NCAAB and NHL data
 
 on:
   schedule:
@@ -42,6 +42,38 @@ jobs:
           curl --fail --silent --show-error --retry 2 --max-time 60 \
             --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
             "$EDGEWISE_API_URL/api/data/pro/nfl/schedules/refresh"
+
+      - name: Refresh NFL and NHL odds snapshots
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *'
+        env:
+          EDGEWISE_API_URL: \${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: \${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('America/New_York')).date().isoformat())")
+          for SPORT in nfl nhl; do
+            curl --fail --silent --show-error --retry 1 --max-time 180 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/espn/$SPORT/odds/refresh?date=$GAME_DATE&max_events=30"
+          done
+
+      - name: Refresh NCAAB odds snapshots
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/20 * * * *'
+        env:
+          EDGEWISE_API_URL: \${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: \${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('America/New_York')).date().isoformat())")
+          curl --fail --silent --show-error --retry 1 --max-time 180 \
+            --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+            "$EDGEWISE_API_URL/api/data/espn/ncaab/odds/refresh?date=$GAME_DATE&max_events=30"
 
       - name: Refresh NCAA men's basketball scoreboard
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/20 * * * *'
