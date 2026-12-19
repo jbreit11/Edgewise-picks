@@ -148,6 +148,47 @@ jobs:
               "$EDGEWISE_API_URL/api/data/espn/hockey/$LEAGUE/odds/refresh?date=$GAME_DATE&max_events=10" || echo "No odds refresh for hockey league $LEAGUE"
           done
 
+
+      - name: Refresh ESPN final scores for priority sports
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *' || github.event.schedule == '*/20 * * * *'
+        env:
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('America/New_York')).date().isoformat())")
+          for SPORT in nfl nhl; do
+            curl --fail --silent --show-error --retry 2 --max-time 60 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/espn/$SPORT/scoreboard/refresh?date=$GAME_DATE"
+          done
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            curl --fail --silent --show-error --retry 2 --max-time 60 \\
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \\
+              "$EDGEWISE_API_URL/api/data/espn/ncaab/scoreboard/refresh?date=$GAME_DATE"
+          fi
+            curl --fail --silent --show-error --retry 2 --max-time 60 \
+              --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+              "$EDGEWISE_API_URL/api/data/espn/ncaab/scoreboard/refresh?date=$GAME_DATE"
+          fi
+
+      - name: Settle completed moneyline, spread and total history
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *' || github.event.schedule == '*/20 * * * *'
+        env:
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          curl --fail --silent --show-error --retry 2 --max-time 120 \
+            --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+            "$EDGEWISE_API_URL/api/data/settle-market-history"
+
       - name: Refresh NFL season data
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 8 * * *'
         env:
