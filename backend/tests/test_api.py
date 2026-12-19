@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 from app import main as main_module
+from app import data_sources
 
 test_engine = create_engine(
     "sqlite://",
@@ -572,3 +573,47 @@ def test_free_scoreboard_uses_provider_adapter(monkeypatch):
 def test_free_scoreboard_rejects_unsupported_sport():
     response = client.get("/api/data/scoreboard", params={"sport": "hockey"})
     assert response.status_code == 422
+
+
+
+def test_sportscore_endpoint_returns_attributed_player_leader_data(monkeypatch):
+    captured = {}
+    def fake_get_json(url):
+        captured["url"] = url
+        return {"leaders": [{"name": "Example Player", "points": 30.1}]}
+    monkeypatch.setattr(data_sources, "_get_json", fake_get_json)
+    response = client.get(
+        "/api/data/sportscore/leaders",
+        params={"sport": "basketball", "slug": "nba", "limit": 10},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "sportscore"
+    assert body["attribution_required"] is True
+    assert body["data"]["leaders"][0]["points"] == 30.1
+    assert "slug=nba" in captured["url"]
+    assert "limit=10" in captured["url"]
+
+
+def test_sportscore_endpoint_requires_competition_slug_for_standings():
+    response = client.get(
+        "/api/data/sportscore/standings",
+        params={"sport": "basketball"},
+    )
+    assert response.status_code == 400
+
+
+def test_free_scoreboard_accepts_cricket_and_tennis(monkeypatch):
+    expected = {
+        "sport": "tennis",
+        "provider": "sportscore",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "source_url": "https://sportscore.com/example",
+        "attribution_required": True,
+        "data": {"matches": []},
+        "note": "test",
+    }
+    monkeypatch.setattr(main_module, "scoreboard", lambda sport, date_value=None: expected)
+    response = client.get("/api/data/scoreboard", params={"sport": "tennis"})
+    assert response.status_code == 200
+    assert response.json()["provider"] == "sportscore"
