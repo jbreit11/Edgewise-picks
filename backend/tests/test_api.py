@@ -3747,9 +3747,9 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
                 metric=metric, value_number=value, unit="",
                 source="nflverse", source_record_id=f"pos-{index}",
                 event_key="nfl:game-2026-05", observed_at=base + timedelta(seconds=index),
-                event_start_at=base + timedelta(days=7),
+                event_start_at=base,
                 context={
-                    "stat_scope": "game", "game_date": "2026-10-08",
+                    "stat_scope": "game", "game_date": "2026-10-01",
                     "opponent_team_id": "DEF", "opponent_team": "Defense",
                     "position": position,
                 },
