@@ -313,7 +313,7 @@ def normalize_nhl_scoreboard(payload: dict, observed_at: str | None = None) -> l
             })
     return rows
 
-def ncaa_basketball_data(resource: str, date_value: str | None = None, season: int | None = None) -> dict:
+def ncaa_basketball_data(resource: str, date_value: str | None = None, season: int | None = None, game_id: int | None = None, stat_path: str | None = None) -> dict:
     """Fetch NCAA men's Division I basketball scores, schedules or rankings."""
     base = "https://ncaa-api.henrygd.me"
     if resource == "scoreboard":
@@ -326,8 +326,18 @@ def ncaa_basketball_data(resource: str, date_value: str | None = None, season: i
         path = "/rankings/basketball-men/d1/associated-press"
     elif resource == "schools":
         path = "/schools-index"
+    elif resource in {"boxscore", "play_by_play", "team_stats"}:
+        if not game_id:
+            raise ValueError("An NCAA game id is required for game details.")
+        suffix = {"boxscore": "boxscore", "play_by_play": "play-by-play", "team_stats": "team-stats"}[resource]
+        path = f"/game/{game_id}/{suffix}"
+    elif resource == "stats":
+        if not stat_path or not re.fullmatch(r"(individual|team)/\d{1,3}", stat_path):
+            raise ValueError("NCAA stats require a category such as individual/20 or team/28.")
+        year = season or datetime.now(timezone.utc).year
+        path = f"/stats/basketball-men/d1/{year}/{stat_path}"
     else:
-        raise ValueError("NCAA basketball resource must be scoreboard, schedule, rankings, or schools.")
+        raise ValueError("Unsupported NCAA basketball resource.")
     url = f"{base}{path}"
     payload = _get_json(url)
     return {
