@@ -3031,9 +3031,15 @@ def scan_historical_league_edges(
             "candidate_for_replication": full_event_count >= min_bets and positive_holdout,
             "split_method": "Chronological unique-event split: oldest 70% training, newest 30% untouched holdout",
         })
+    # Rank discovery candidates using training-period evidence only.
+    # Holdout results remain visible for validation, but must never determine
+    # ordering or make a strategy look like it was discovered in-sample.
     reports.sort(key=lambda item: (
-        item["candidate_for_replication"], item["holdout"]["roi_percent"],
-        item["sample_gate_passed"], item["roi_percent"], item["bets_tested"]
+        item["training"]["roi_percent"],
+        item["training"]["settled_bets"],
+        item["training_unique_events"],
+        item["sample_gate_passed"],
+        item["training"]["win_rate_percent"],
     ), reverse=True)
     return {
         "closing_line_rows_scanned": sum(1 for row in rows if row.is_closing_line),
