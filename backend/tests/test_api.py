@@ -2170,6 +2170,10 @@ def test_league_specific_elo_ratings_accept_international_soccer():
     assert result["league"] == "eng.2"
     assert result["games_included"] == 3
     assert result["teams_rated"] == 2
+    team_a = next(team for team in result["teams"] if team["team_id"] == "A")
+    assert team_a["last_five_games"] == 3
+    assert team_a["last_five_win_rate_percent"] == 100.0
+    assert team_a["last_five_average_point_differential"] == 2.0
 
 
 def test_sportapi_normalizer_handles_international_hockey_and_soccer():
