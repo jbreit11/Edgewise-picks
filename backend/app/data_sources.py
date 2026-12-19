@@ -501,6 +501,13 @@ def normalize_espn_odds(payload: dict, sport: str, event_id: str,
                 sport, event_key, event_start_at, "moneyline", "Moneyline",
                 away_team, None, away_price, bookmaker, timestamp, league_name,
             ))
+        draw_odds = item.get("drawOdds") or {}
+        draw_price = _american_price(draw_odds.get("moneyLine"))
+        if draw_price is not None:
+            rows.append(_espn_odds_row(
+                sport, event_key, event_start_at, "moneyline", "Moneyline",
+                "Draw", None, draw_price, bookmaker, timestamp, league_name,
+            ))
         spread_details = str(item.get("details") or "")
         spread_match = re.search(r"^(.+?)\s+([+-]?\d+(?:\.\d+)?)$", spread_details.strip())
         spread_value = item.get("spread")
