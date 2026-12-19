@@ -3,6 +3,7 @@ name: Refresh NFL and NHL data
 on:
   schedule:
     - cron: "*/10 * * * *"
+    - cron: "*/20 * * * *"
     - cron: "15 8 * * *"
   workflow_dispatch:
 
@@ -28,6 +29,21 @@ jobs:
             --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
             "$EDGEWISE_API_URL/api/data/pro/nhl/score/refresh?date=$GAME_DATE"
 
+      - name: Refresh NCAA men's basketball scoreboard
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/20 * * * *'
+        env:
+          EDGEWISE_API_URL: \${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: \${{ secrets.HISTORICAL_IMPORT_KEY }}
+        run: |
+          if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
+            echo "Skipped: backend URL and import key secrets are not configured."
+            exit 0
+          fi
+          GAME_DATE=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('America/New_York')).date().isoformat())")
+          curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+            "$EDGEWISE_API_URL/api/data/pro/ncaab/scoreboard/refresh?date=$GAME_DATE"
+
       - name: Refresh NFL season data
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 8 * * *'
         env:
@@ -43,7 +59,8 @@ jobs:
             echo "Refreshing NFL $RESOURCE for season $SEASON"
             if [ "$RESOURCE" = "schedules" ]; then
               curl --fail --silent --show-error --retry 2 --max-time 60 \
-                "$EDGEWISE_API_URL/api/data/pro/nfl/schedules" > /dev/null
+                --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
+                "$EDGEWISE_API_URL/api/data/pro/nfl/schedules/refresh"
             else
               curl --fail --silent --show-error --retry 2 --max-time 60 \
                 --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
