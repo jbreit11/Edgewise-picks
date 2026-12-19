@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_ncaab_scoreboard, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -657,6 +657,7 @@ def refresh_priority_sports_data(
     game_id: int | None = Query(default=None, ge=1),
     team: str | None = Query(default=None, min_length=2, max_length=3),
     player_id: int | None = Query(default=None, ge=1),
+    stat_path: str | None = Query(default=None, max_length=30),
     x_import_key: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
@@ -671,10 +672,15 @@ def refresh_priority_sports_data(
             result = nflverse_data(resource, season)
             observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
         elif sport == "ncaab":
-            if resource != "scoreboard":
-                raise ValueError("Only NCAAB scoreboard refresh is currently normalized for storage.")
-            result = ncaa_basketball_data(resource, date_value, season, game_id)
-            observations = normalize_ncaab_scoreboard(result["data"], result["checked_at"])
+            if resource not in {"scoreboard", "stats"}:
+                raise ValueError("NCAAB refresh currently supports scoreboard and stats.")
+            result = ncaa_basketball_data(resource, date_value, season, game_id, stat_path)
+            if resource == "scoreboard":
+                observations = normalize_ncaab_scoreboard(result["data"], result["checked_at"])
+            else:
+                if not stat_path:
+                    raise ValueError("NCAAB stats refresh requires stat_path such as team/28 or individual/20.")
+                observations = normalize_ncaab_stats(result["data"], stat_path, season or datetime.now(timezone.utc).year, result["checked_at"])
         else:
             result = nhl_data(resource, date_value, game_id, team, player_id)
             if resource == "score":
