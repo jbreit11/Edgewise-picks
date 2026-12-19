@@ -310,6 +310,57 @@ def get_mlb_player_stats(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/data/mlb/player/{person_id}/stats/refresh")
+def refresh_mlb_player_stats(
+    person_id: int = Path(ge=1),
+    season: int = Query(ge=1876, le=2100),
+    group: str = Query(default="hitting", pattern="^(hitting|pitching|fielding)$"),
+    stats: str = Query(default="season", pattern="^(season|gameLog|yearByYear)$"),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Fetch MLB player stats and store normalized observations in one protected operation."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = mlb_player_stats(person_id, season, group, stats)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    observations = result.get("normalized_observations", [])
+    existing = set(db.execute(select(
+        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
+        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
+        DataObservation.observed_at,
+    )).all())
+    inserted = 0
+    for row in observations:
+        key = (
+            row["sport"], row["entity_type"], row["entity_id"], row["metric"],
+            row["source"], row["source_record_id"], row["observed_at"],
+        )
+        if key in existing:
+            continue
+        existing.add(key)
+        db.add(DataObservation(**row))
+        inserted += 1
+    db.commit()
+    return {
+        "provider": "mlb_stats_api",
+        "person_id": person_id,
+        "season": season,
+        "group": group,
+        "split": stats,
+        "fetched_at": result["checked_at"],
+        "observations_received": len(observations),
+        "observations_inserted": inserted,
+        "observations_already_present": len(observations) - inserted,
+        "note": "Provider data has been stored with source provenance; it is not automatically a betting recommendation.",
+    }
+
+
 @app.get("/api/data/mlb/team/{team_id}/roster")
 def get_mlb_team_roster(
     team_id: int = Path(ge=1),
