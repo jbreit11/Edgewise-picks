@@ -152,6 +152,17 @@ def record_pick_odds_snapshot(
     return snapshot
 
 
+@app.get("/api/picks/{pick_id}/odds-snapshots", response_model=list[OddsSnapshotRead])
+def list_pick_odds_snapshots(pick_id: int, db: Session = Depends(get_db)):
+    if db.get(Pick, pick_id) is None:
+        raise HTTPException(status_code=404, detail="Pick not found.")
+    return list(db.scalars(
+        select(PickOddsSnapshot)
+        .where(PickOddsSnapshot.pick_id == pick_id)
+        .order_by(PickOddsSnapshot.observed_at.asc(), PickOddsSnapshot.id.asc())
+    ).all())
+
+
 @app.get("/api/picks/{pick_id}/clv", response_model=ClosingLineValueSummary)
 def get_pick_clv(pick_id: int, db: Session = Depends(get_db)):
     pick = db.get(Pick, pick_id)
