@@ -40,6 +40,19 @@ def as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
+    """95% Wilson score interval for win rate; pushes are excluded."""
+    n = wins + losses
+    if n == 0:
+        return 0.0, 0.0
+    z = 1.96
+    p = wins / n
+    denominator = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denominator
+    margin = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / denominator
+    return round(max(0.0, center - margin) * 100, 2), round(min(1.0, center + margin) * 100, 2)
+
+
 def decimal_odds(american: int) -> float:
     return 1 + (american / 100 if american > 0 else 100 / abs(american))
 
@@ -446,6 +459,8 @@ def backtest_straight_bets(
         "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
         "bets_tested": len(rows), "wins": wins, "losses": losses, "pushes": pushes,
         "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
+        "win_rate_95_ci_low_percent": wilson_interval_percent(wins, losses)[0],
+        "win_rate_95_ci_high_percent": wilson_interval_percent(wins, losses)[1],
         "total_staked": round(total_staked, 2), "net_profit": round(net_profit, 2),
         "roi_percent": round(net_profit / total_staked * 100, 2) if total_staked else 0.0,
         "odds_band_breakdown": odds_band_breakdown,
