@@ -1485,7 +1485,13 @@ def get_player_prop_baseline(
                 and opportunity_values[row.event_key] > 0
             ]
             if len(paired_games) >= 8:
-                efficiency_weights = [0.85 ** index for index in range(len(paired_games))]
+                game_recency_index = {
+                    row.event_key: index for index, row in enumerate(games)
+                }
+                efficiency_weights = [
+                    0.85 ** game_recency_index[row.event_key]
+                    for row, _, _ in paired_games
+                ]
                 weighted_efficiency_total = sum(
                     (production / opportunities) * weight
                     for (_, production, opportunities), weight in zip(paired_games, efficiency_weights)
