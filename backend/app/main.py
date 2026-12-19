@@ -171,7 +171,7 @@ def persist_market_odds(db: Session, quotes) -> tuple[int, int]:
 
 
 
-def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating: float = 1500.0) -> dict:
+def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating: float = 1500.0, as_of: datetime | None = None) -> dict:
     """Build transparent team Elo ratings from completed, normalized event observations."""
     latest = {}
     for row in observations:
@@ -200,8 +200,11 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
             continue
         if home.entity_id == away.entity_id:
             continue
-        start = home.event_start_at or away.event_start_at or status.observed_at
-        completed.append((as_utc(start), event_key, home, away))
+        start = as_utc(home.event_start_at or away.event_start_at or status.observed_at)
+        # Pregame ratings must never learn from the target game or any later result.
+        if as_of is not None and start >= as_utc(as_of):
+            continue
+        completed.append((start, event_key, home, away))
     completed.sort(key=lambda item: (item[0], item[1]))
     ratings = {}
     names = {}
@@ -232,6 +235,9 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
     return {
         "games_included": len(completed),
         "teams_rated": len(teams),
+        "first_game_at": completed[0][0].isoformat() if completed else None,
+        "latest_game_at": completed[-1][0].isoformat() if completed else None,
+        "ratings_as_of": as_utc(as_of).isoformat() if as_of is not None else None,
         "k_factor": k_factor,
         "starting_rating": starting_rating,
         "teams": teams,
@@ -318,18 +324,21 @@ FRESHNESS_POLICY_SECONDS = {
 def get_team_ratings(
     sport: str = Query(pattern="^(nfl|ncaab|nhl|football|basketball|hockey|baseball|soccer)$"),
     league: str | None = Query(default=None, min_length=1, max_length=100),
+    as_of: datetime | None = Query(default=None, description="Only completed games strictly before this timestamp are included."),
     limit: int = Query(default=50000, ge=1, le=100000),
     db: Session = Depends(get_db),
 ):
-    """Return exploratory Elo ratings, optionally restricted to one league."""
+    """Return exploratory Elo ratings using only results available before the requested cutoff."""
     query = select(DataObservation).where(
         DataObservation.sport == sport,
         DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
     )
     if league:
         query = query.where(DataObservation.league == league)
+    if as_of is not None:
+        query = query.where(DataObservation.event_start_at < as_utc(as_of))
     observations = db.execute(query.order_by(DataObservation.observed_at.desc()).limit(limit)).scalars().all()
-    result = calculate_elo_ratings(observations)
+    result = calculate_elo_ratings(observations, as_of=as_of)
     result.update({"sport": sport, "league": league, "checked_at": datetime.now(timezone.utc).isoformat(),
                    "source_observations": len(observations)})
     return result
@@ -344,10 +353,11 @@ def analyze_matchup(
     away_team_id: str = Query(min_length=1, max_length=180),
     home_odds_american: int | None = Query(default=None),
     away_odds_american: int | None = Query(default=None),
+    event_start_at: datetime = Query(description="Scheduled start time; model history is cut off strictly before this event."),
     minimum_games: int = Query(default=5, ge=1, le=30),
     db: Session = Depends(get_db),
 ):
-    """Estimate matchup probabilities from Elo; only assess market edge with both prices."""
+    """Estimate a pregame Elo baseline without allowing future or target-game results into ratings."""
     if home_team_id == away_team_id:
         raise HTTPException(status_code=400, detail="Home and away teams must be different.")
     for odds in (home_odds_american, away_odds_american):
@@ -359,8 +369,9 @@ def analyze_matchup(
     )
     if league:
         query = query.where(DataObservation.league == league)
+    query = query.where(DataObservation.event_start_at < as_utc(event_start_at))
     observations = db.execute(query.order_by(DataObservation.observed_at.desc()).limit(100000)).scalars().all()
-    rating_data = calculate_elo_ratings(observations)
+    rating_data = calculate_elo_ratings(observations, as_of=event_start_at)
     by_id = {team["team_id"]: team for team in rating_data["teams"]}
     home = by_id.get(home_team_id)
     away = by_id.get(away_team_id)
@@ -396,13 +407,15 @@ def analyze_matchup(
         "away_team": {"team_id": away_team_id, "elo": round(away_elo, 1), "games_played": away_games,
                       "model_win_probability_percent": round(away_probability * 100, 2)},
         "home_advantage_elo_points": home_advantage,
+        "event_start_at": as_utc(event_start_at).isoformat(),
+        "ratings_as_of": rating_data["ratings_as_of"],
         "market": market,
         "estimated_edge_percentage_points": edge,
         "eligible_for_pick_ranking": enough_history and market is not None,
         "status": "ready_for_research" if enough_history and market is not None else "insufficient_history_or_market_prices",
         "minimum_games_per_team": minimum_games,
         "games_in_source_sample": rating_data["games_included"],
-        "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Requires complete historical game coverage and both current market prices. No bet is recommended by this endpoint.",
+        "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Historical results are strictly limited to games before event_start_at, but incomplete coverage and the fixed home advantage can still distort estimates. No bet is recommended by this endpoint.",
     }
 
 
