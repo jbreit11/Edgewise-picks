@@ -3392,7 +3392,12 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
                 # Deliberately reverse ingestion time: backfilled feeds must still
                 # order the sample by the actual game date, not arrival time.
                 observed_at=base + timedelta(days=4 - index),
-                context={"stat_scope": "game", "game_date": game_date},
+                context={
+                    "stat_scope": "game", "game_date": game_date,
+                    "opponent_team_id": "team-a" if index % 2 == 0 else "team-b",
+                    "opponent_team": "Team A" if index % 2 == 0 else "Team B",
+                    "home_away": "home" if index % 2 == 0 else "away",
+                },
             ))
             db.add(DataObservation(
                 sport="ncaab", league="NCAA Men's Division I", entity_type="player",
@@ -3423,4 +3428,7 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
     assert data["workload"]["metric"] == "min"
     assert data["workload"]["games_with_data"] == 5
     assert data["workload"]["last_5_average"] == 32.0
+    assert len(data["opponent_splits"]) == 2
+    assert data["opponent_splits"][0]["games"] == 3
+    assert data["opponent_splits"][0]["opponent_team"] == "Team A"
     assert "not predictive probabilities" in data["data_note"]
