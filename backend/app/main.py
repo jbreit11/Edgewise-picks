@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_ncaab_scoreboard, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_ncaab_scoreboard, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -677,9 +677,12 @@ def refresh_priority_sports_data(
             observations = normalize_ncaab_scoreboard(result["data"], result["checked_at"])
         else:
             result = nhl_data(resource, date_value, game_id, team, player_id)
-            if resource != "score":
-                raise ValueError("Only NHL scoreboard refresh is currently normalized for storage.")
-            observations = normalize_nhl_scoreboard(result["data"], result["checked_at"])
+            if resource == "score":
+                observations = normalize_nhl_scoreboard(result["data"], result["checked_at"])
+            elif resource in {"skater_leaders", "goalie_leaders"}:
+                observations = normalize_nhl_leaders(result["data"], resource, result["checked_at"])
+            else:
+                raise ValueError("NHL refresh currently supports score, skater_leaders and goalie_leaders.")
         inserted, skipped = persist_observations(db, observations)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
