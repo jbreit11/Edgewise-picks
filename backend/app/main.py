@@ -1456,7 +1456,10 @@ def import_historical_moneyline(
         ))
     db.add_all(records)
     db.commit()
-    return {"imported": len(records), "skipped_duplicates": skipped@app.get("/api/backtest/league-edge-scan")
+    return {"imported": len(records), "skipped_duplicates": skipped}
+
+
+@app.get("/api/backtest/league-edge-scan")
 def scan_historical_league_edges(
     sport: str | None = None,
     market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
