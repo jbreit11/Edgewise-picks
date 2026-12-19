@@ -339,6 +339,27 @@ def test_historical_favorites_parlay_backtest_calculates_win_rate_and_roi(monkey
     assert data["net_profit"] < 0
 
 
+def test_parlay_backtest_labels_unsynchronized_quotes_and_skips_unknown_books(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"known-a","sport":"Basketball","league":"Test","event_start_at":"2024-08-01T18:00:00Z","selection":"A","odds_american":-150,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"known-b","sport":"Basketball","league":"Test","event_start_at":"2024-08-01T19:00:00Z","selection":"B","odds_american":-160,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"unknown-c","sport":"Basketball","league":"Test","event_start_at":"2024-08-01T20:00:00Z","selection":"C","odds_american":-170,"result":"win","bookmaker":"","is_closing_line":True},
+    ]
+    imported = client.post("/api/backtest/historical/import", json={"outcomes": rows},
+        headers={"X-Import-Key":"test-secret"})
+    assert imported.status_code == 201
+    response = client.get("/api/backtest/moneyline-parlays", params={
+        "category":"favorites","legs":2,"start_date":"2024-08-01","end_date":"2024-08-01","stake":10,
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["combinations_tested"] == 1
+    assert data["rows_skipped_unknown_bookmaker"] == 1
+    assert data["synchronized_odds_verified"] is False
+    assert "quote-capture timestamps" in data["data_note"]
+
+
 def test_historical_import_skips_duplicate_rows(monkeypatch):
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
     row = {
