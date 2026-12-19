@@ -8,10 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
 from .data_sources import PROVIDERS, ProviderError, event_weather, scoreboard, sportscore_data
-from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
+from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
-    BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
+    BacktestSummary, DataObservationCreate, DataObservationImport, DataObservationRead, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
     SettleRequest, STAKE_BY_TIER, OddsSnapshotCreate, OddsSnapshotRead, ClosingLineValueSummary,
 )
 
@@ -71,6 +71,81 @@ def combined_american_odds(legs) -> int:
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "edgewise-api"}
+
+
+@app.post("/api/data/observations/import", status_code=status.HTTP_201_CREATED)
+def import_data_observations(
+    payload: DataObservationImport,
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Secure, deduplicated ingestion point for normalized team/player/event metrics."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+
+    existing = set(db.execute(select(
+        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
+        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
+        DataObservation.observed_at,
+    )).all())
+    seen = set(existing)
+    records = []
+    skipped = 0
+    for row in payload.observations:
+        key = (
+            row.sport.strip().lower(), row.entity_type, row.entity_id.strip(),
+            row.metric.strip().lower(), row.source.strip().lower(),
+            row.source_record_id.strip(), row.observed_at,
+        )
+        if key in seen:
+            skipped += 1
+            continue
+        seen.add(key)
+        records.append(DataObservation(
+            sport=key[0], league=row.league.strip(), event_key=row.event_key.strip(),
+            event_start_at=row.event_start_at, entity_type=row.entity_type,
+            entity_id=row.entity_id.strip(), entity_name=row.entity_name.strip(),
+            metric=key[3], value_number=row.value_number, value_text=row.value_text,
+            unit=row.unit.strip(), source=key[4], source_record_id=key[5],
+            observed_at=row.observed_at, context=row.context,
+        ))
+    db.add_all(records)
+    db.commit()
+    return {"imported": len(records), "skipped_duplicates": skipped}
+
+
+@app.get("/api/data/observations", response_model=list[DataObservationRead])
+def list_data_observations(
+    sport: str | None = None,
+    entity_type: str | None = Query(default=None, pattern="^(event|team|player|venue)$"),
+    entity_id: str | None = None,
+    event_key: str | None = None,
+    metric: str | None = None,
+    source: str | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """Read normalized observations with newest values first and source provenance intact."""
+    query = select(DataObservation)
+    if sport:
+        query = query.where(DataObservation.sport == sport.strip().lower())
+    if entity_type:
+        query = query.where(DataObservation.entity_type == entity_type)
+    if entity_id:
+        query = query.where(DataObservation.entity_id == entity_id)
+    if event_key:
+        query = query.where(DataObservation.event_key == event_key)
+    if metric:
+        query = query.where(DataObservation.metric == metric.strip().lower())
+    if source:
+        query = query.where(DataObservation.source == source.strip().lower())
+    rows = db.execute(
+        query.order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(limit)
+    ).scalars().all()
+    return rows
 
 
 @app.get("/api/data/providers")
