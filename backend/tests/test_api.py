@@ -4531,10 +4531,11 @@ def test_nfl_prop_baseline_exposes_each_available_workload_signal():
                 **common, metric="snap_pct", value_number=80 - index * 5,
                 source_record_id=f"workload-snaps-{index}",
             ))
-            db.add(DataObservation(
-                **common, metric="targets", value_number=10 - index,
-                source_record_id=f"workload-targets-{index}",
-            ))
+            if index != 0:
+                db.add(DataObservation(
+                    **common, metric="targets", value_number=10 - index,
+                    source_record_id=f"workload-targets-{index}",
+                ))
         db.commit()
 
     response = client.get(
@@ -4547,7 +4548,13 @@ def test_nfl_prop_baseline_exposes_each_available_workload_signal():
     assert signals["snap_pct"]["games_with_data"] == 6
     assert signals["snap_pct"]["last_5_average"] == pytest.approx(70)
     assert signals["snap_pct"]["previous_5_average"] == 55
-    assert signals["snap_pct"]["difference"] == pytest.approx(15)
-    assert signals["snap_pct"]["direction"] == "up"
-    assert signals["targets"]["last_5_average"] == pytest.approx(8)
+    assert signals["snap_pct"]["recent_window_games_with_data"] == 5
+    assert signals["snap_pct"]["previous_window_games_with_data"] == 1
+    assert signals["snap_pct"]["difference"] is None
+    assert signals["snap_pct"]["direction"] is None
+    assert signals["snap_pct"]["comparison_ready"] is False
+    assert signals["targets"]["recent_window_games_with_data"] == 4
+    assert signals["targets"]["last_5_average"] == pytest.approx(7.5)
+    assert signals["targets"]["difference"] is None
     assert data["workload"]["metric"] == "snap_pct"
+    assert data["workload"]["comparison_ready"] is False
