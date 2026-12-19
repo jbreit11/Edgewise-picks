@@ -1628,6 +1628,10 @@ def settle_market_history(
     final_states = {"final", "off", "completed", "complete", "game over", "finished"}
     outcomes_created = skipped_unsettled = skipped_without_scores = 0
     player_props_settled = 0
+    player_props_skipped_missing_line = 0
+    player_props_skipped_missing_direction = 0
+    player_props_skipped_unknown_market = 0
+    player_props_skipped_missing_or_ambiguous_stat = 0
     processed_events = set()
     for event_key in event_keys:
         parts = event_parts.get(event_key, {})
@@ -1656,9 +1660,11 @@ def settle_market_history(
                 # Settle only against an event-linked, explicitly game-scoped player stat.
                 # Season averages, career totals, and leaderboard rows are never valid substitutes.
                 if quote.line_value is None:
+                    player_props_skipped_missing_line += 1
                     continue
                 direction_match = re.search(r"\b(over|under)\b", selection, re.IGNORECASE)
                 if not direction_match:
+                    player_props_skipped_missing_direction += 1
                     continue
                 market_label = (quote.market_name or "").casefold()
                 metric_aliases = {
@@ -1688,6 +1694,7 @@ def settle_market_history(
                         market_metric = candidate
                         break
                 if market_metric is None:
+                    player_props_skipped_unknown_market += 1
                     continue
                 latest_player_stats = {}
                 for stat in event_player_stats.get(event_key, []):
@@ -1711,6 +1718,7 @@ def settle_market_history(
                         eligible_stats.append(stat)
                 # Ambiguous/missing player identity or stat means no settlement, never a guessed result.
                 if len(eligible_stats) != 1:
+                    player_props_skipped_missing_or_ambiguous_stat += 1
                     continue
                 actual = eligible_stats[0].value_number
                 direction = direction_match.group(1).casefold()
@@ -1817,6 +1825,10 @@ def settle_market_history(
         "events_checked": len(processed_events), "outcomes_created": outcomes_created,
         "skipped_unsettled": skipped_unsettled, "skipped_without_scores": sum(1 for event_key in processed_events if not (event_parts.get(event_key, {}).get("home_score") and event_parts.get(event_key, {}).get("away_score"))),
         "player_props_settled_from_game_stats": player_props_settled,
+        "player_props_skipped_missing_line": player_props_skipped_missing_line,
+        "player_props_skipped_missing_direction": player_props_skipped_missing_direction,
+        "player_props_skipped_unknown_market": player_props_skipped_unknown_market,
+        "player_props_skipped_missing_or_ambiguous_stat": player_props_skipped_missing_or_ambiguous_stat,
         "price_basis": "latest_pre_event_snapshot",
         "note": "These are the latest stored prices observed before event start, not verified sportsbook closing lines. Player props settle only when a unique player match and an explicitly game-scoped final stat are present; season averages and ambiguous matches are skipped. Exact-closing-line reports remain separate.",
     }
