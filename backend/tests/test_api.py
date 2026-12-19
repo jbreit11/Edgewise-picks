@@ -1612,6 +1612,7 @@ def test_matchup_analysis_compares_elo_to_no_vig_prices_only_with_history():
     response = client.get("/api/analysis/matchup", params={
         "sport": "ncaab", "home_team_id": "A", "away_team_id": "B",
         "home_odds_american": -110, "away_odds_american": -110,
+        "event_start_at": (base + timedelta(days=10)).isoformat(),
     })
     assert response.status_code == 200
     result = response.json()
@@ -1625,6 +1626,7 @@ def test_matchup_analysis_will_not_rank_with_insufficient_history():
     response = client.get("/api/analysis/matchup", params={
         "sport": "nhl", "home_team_id": "CHI", "away_team_id": "MIN",
         "home_odds_american": -115, "away_odds_american": -105,
+        "event_start_at": future_time(),
     })
     assert response.status_code == 200
     assert response.json()["eligible_for_pick_ranking"] is False
