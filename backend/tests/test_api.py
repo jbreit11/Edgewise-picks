@@ -878,3 +878,45 @@ def test_data_observation_import_rejects_invalid_secret(monkeypatch):
         json={"observations": [sample_observation()]},
     )
     assert response.status_code == 401
+
+
+
+def test_data_quality_reports_fresh_and_stale_observations(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    fresh = sample_observation(
+        metric="injury_status",
+        source_record_id="injury-fresh",
+        observed_at=datetime.now(timezone.utc).isoformat(),
+        value_text="questionable",
+        value_number=None,
+    )
+    stale = sample_observation(
+        metric="injury_status",
+        source_record_id="injury-old",
+        observed_at=(datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),
+        value_text="out",
+        value_number=None,
+    )
+    unknown = sample_observation(
+        metric="custom_metric",
+        source_record_id="custom-1",
+        observed_at=datetime.now(timezone.utc).isoformat(),
+    )
+    response = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "test-secret"},
+        json={"observations": [fresh, stale, unknown]},
+    )
+    assert response.status_code == 201
+
+    quality = client.get("/api/data/quality")
+    assert quality.status_code == 200
+    data = quality.json()
+    injury = next(row for row in data["groups"] if row["metric"] == "injury_status")
+    custom = next(row for row in data["groups"] if row["metric"] == "custom_metric")
+    assert injury["observations"] == 2
+    assert injury["freshness"] == "stale"
+    assert injury["freshness_limit_seconds"] == 1800
+    assert custom["used_default_freshness_policy"] is True
+    assert data["total_observations"] == 3
+    assert data["stale_groups"] == 1
