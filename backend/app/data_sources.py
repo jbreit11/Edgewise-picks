@@ -277,6 +277,8 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 })
         elif resource == "team_stats":
             team_id = str(row.get("team") or row.get("recent_team") or "")
+            if not team_id:
+                continue
             excluded = {"season", "week", "team", "recent_team", "opponent_team", "game_id", "season_type"}
             for metric, raw in row.items():
                 if metric in excluded or raw in (None, ""):
