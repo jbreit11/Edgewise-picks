@@ -334,7 +334,7 @@ def get_event_weather(
 
 @app.post("/api/data/mlb/scoreboard/refresh")
 def refresh_mlb_scoreboard(
-    date_value: str = Query(alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    date_value: str = Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
     x_import_key: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
