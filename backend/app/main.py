@@ -1670,7 +1670,6 @@ def settle_market_history(
                 if not direction_match:
                     player_props_skipped_missing_direction += 1
                     continue
-                market_label = (quote.market_name or "").casefold()
                 metric_aliases = {
                     "points": {"points", "player_points", "points_scored"},
                     "rebounds": {"rebounds", "player_rebounds", "total_rebounds"},
@@ -1685,6 +1684,10 @@ def settle_market_history(
                     "shots": {"shots", "shots_on_goal", "sog"},
                     "saves": {"saves", "goalie_saves"},
                 }
+                # Combo props cannot be settled from a single component stat.
+                if re.search(r"[+&/]|\b(?:and|combined|combo)\b", market_label):
+                    player_props_skipped_unknown_market += 1
+                    continue
                 market_metric = None
                 label_patterns = {
                     "points": r"\bpoints?\b", "rebounds": r"\brebounds?\b",
