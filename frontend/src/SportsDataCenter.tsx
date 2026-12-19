@@ -14,7 +14,7 @@ type PlayerMetric = { metric: string; value_number: number | null; value_text: s
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
-type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
+type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -350,6 +350,22 @@ export default function SportsDataCenter() {
                 </tr>)}
               </tbody></table>
               <p className="muted smallnote">Descriptive split only. Small samples are noisy; this does not measure opponent defensive strength.</p>
+            </div>}
+            {baseline.opponent_position_defense && baseline.opponent_position_defense.length > 0 && <div className="tablewrap">
+              <h4>Opponent defense · production allowed by position</h4>
+              {baseline.opponent_position_defense.map(defense => <div key={defense.team_id}>
+                <p><b>{defense.team}</b></p>
+                {defense.positions.map(position => <div key={position.position}>
+                  <p><b>{position.position}</b> · {position.games_sampled} games represented</p>
+                  <table><thead><tr><th>Stat allowed</th><th>Games</th><th>Average</th><th>Last 5 average</th></tr></thead><tbody>
+                    {Object.entries(position.production_allowed).map(([metric, summary]) => <tr key={metric}>
+                      <td>{metric.replaceAll('_', ' ')}</td><td>{summary.games}</td>
+                      <td>{summary.average_allowed ?? '—'}</td><td>{summary.last_5_average ?? '—'}</td>
+                    </tr>)}
+                  </tbody></table>
+                </div>)}
+                <p className="muted smallnote">{defense.note}</p>
+              </div>)}
             </div>}
             {baseline.opponent_defense && baseline.opponent_defense.length > 0 && <div className="tablewrap">
               <h4>Opponent defense · team production allowed</h4>
