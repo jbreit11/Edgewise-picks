@@ -1662,7 +1662,11 @@ def settle_market_history(
                 if quote.line_value is None:
                     player_props_skipped_missing_line += 1
                     continue
+                market_label = (quote.market_name or "").casefold()
                 direction_match = re.search(r"\b(over|under)\b", selection, re.IGNORECASE)
+                if direction_match is None:
+                    direction_match = re.search(r"\b(over|under)\b", market_label, re.IGNORECASE)
+                player_identity_text = (quote.market_name or "") + " " + selection
                 if not direction_match:
                     player_props_skipped_missing_direction += 1
                     continue
@@ -1682,15 +1686,18 @@ def settle_market_history(
                     "saves": {"saves", "goalie_saves"},
                 }
                 market_metric = None
-                label_aliases = {
-                    "points": ("point",), "rebounds": ("rebound",), "assists": ("assist",),
-                    "three_pointers_made": ("3-pointer", "three pointer", "threes made", "3pm"),
-                    "steals": ("steal",), "blocks": ("block",), "strikeouts": ("strikeout",),
-                    "hits": ("hit",), "total_bases": ("total base",), "goals": ("goal",),
-                    "shots": ("shot",), "saves": ("save",),
+                label_patterns = {
+                    "points": r"\bpoints?\b", "rebounds": r"\brebounds?\b",
+                    "assists": r"\bassists?\b",
+                    "three_pointers_made": r"\b(?:3pm|three[- ]pointers? made|threes made)\b",
+                    "steals": r"\bsteals?\b", "blocks": r"\bblocks?\b",
+                    "strikeouts": r"\b(?:strikeouts?|pitcher ks|ks)\b",
+                    "hits": r"\bhits?\b", "total_bases": r"\btotal bases?\b",
+                    "goals": r"\bgoals?\b", "shots": r"\b(?:shots?|shots on goal|sog)\b",
+                    "saves": r"\bsaves?\b",
                 }
-                for candidate, labels in label_aliases.items():
-                    if any(label in market_label for label in labels):
+                for candidate, pattern in label_patterns.items():
+                    if re.search(pattern, market_label):
                         market_metric = candidate
                         break
                 if market_metric is None:
@@ -1714,7 +1721,7 @@ def settle_market_history(
                 eligible_stats = []
                 for stat in latest_player_stats.values():
                     player_name = (stat.entity_name or "").strip()
-                    if player_name and re.search(r"(?<![a-z0-9])" + re.escape(player_name) + r"(?![a-z0-9])", selection, re.IGNORECASE):
+                    if player_name and re.search(r"(?<![a-z0-9])" + re.escape(player_name) + r"(?![a-z0-9])", player_identity_text, re.IGNORECASE):
                         eligible_stats.append(stat)
                 # Ambiguous/missing player identity or stat means no settlement, never a guessed result.
                 if len(eligible_stats) != 1:
