@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from itertools import combinations
 import secrets
 import os
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -102,7 +102,7 @@ def get_free_scoreboard(
 
 @app.get("/api/data/sportscore/{resource}")
 def get_sportscore_data(
-    resource: str = Query(pattern="^(match|team|standings|topscorers|player|leaders|team-leaders|bracket|tracker)$"),
+    resource: str = Path(pattern="^(match|team|standings|topscorers|player|leaders|team-leaders|bracket|tracker)$"),
     sport: str = Query(pattern="^(soccer|football|basketball|cricket|tennis)$"),
     slug: str | None = Query(default=None, min_length=1, max_length=120),
     match_id: str | None = Query(default=None, alias="id", min_length=1, max_length=120),
