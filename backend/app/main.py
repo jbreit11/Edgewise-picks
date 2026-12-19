@@ -1565,6 +1565,21 @@ def refresh_priority_sports_data(
             result = nflverse_data(resource, season)
             observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
             if resource in {"player_stats", "snap_counts"}:
+                if resource == "snap_counts":
+                    roster_result = nflverse_data("rosters", season)
+                    pfr_to_gsis = {
+                        str(roster.get("pfr_id")): str(roster.get("gsis_id"))
+                        for roster in roster_result.get("data", [])
+                        if roster.get("pfr_id") and roster.get("gsis_id")
+                    }
+                    for observation in observations:
+                        pfr_id = str(observation.get("entity_id") or "")
+                        gsis_id = pfr_to_gsis.get(pfr_id)
+                        if gsis_id:
+                            context = observation.get("context") or {}
+                            context["pfr_player_id"] = pfr_id
+                            observation["context"] = context
+                            observation["entity_id"] = gsis_id
                 schedule_result = nflverse_data("schedules", season)
                 today = datetime.now(timezone.utc).date()
                 recent_schedule_rows = []
