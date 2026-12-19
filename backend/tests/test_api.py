@@ -4454,6 +4454,10 @@ def test_nfl_prop_baseline_adds_recency_weighted_research_estimate_after_sample_
     assert estimate["historical_weighted_under_rate_pct"] == pytest.approx(44.6, abs=0.1)
     assert estimate["historical_weighted_push_rate_pct"] == pytest.approx(9.1, abs=0.1)
     assert estimate["weighted_standard_deviation"] == pytest.approx(9.266, abs=0.001)
+    assert estimate["line_gap"] == pytest.approx(1.928, abs=0.001)
+    assert estimate["line_distance_in_standard_deviations"] == pytest.approx(0.208, abs=0.001)
+    assert estimate["one_sd_lower"] == pytest.approx(7.662, abs=0.001)
+    assert estimate["one_sd_upper"] == pytest.approx(26.194, abs=0.001)
     assert estimate["recency_decay"] == 0.85
     assert "not calibrated future probabilities" in estimate["note"]
 
