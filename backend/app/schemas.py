@@ -221,4 +221,5 @@ class StraightBacktestSummary(BaseModel):
     league_breakdown: list[BacktestGroupSummary]
     market_breakdown: list[BacktestGroupSummary]
     bookmaker_breakdown: list[BacktestGroupSummary]
+    tier_stake_breakdown: list[TierStakeSummary]
     data_note: str
