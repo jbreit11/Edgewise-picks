@@ -1965,6 +1965,13 @@ def test_league_edge_scan_ranks_segments_and_enforces_sample_gate():
     assert lower["roi_percent"] == 46.67
     assert lower["net_profit"] == 56.0
     assert lower["win_rate_95_ci_low_percent"] < lower["win_rate_percent"]
+    assert lower["training"]["bets_tested"] == 8
+    assert lower["holdout"]["bets_tested"] == 4
+    assert lower["holdout"]["wins"] == 0
+    assert lower["holdout"]["losses"] == 4
+    assert lower["holdout_gate_passed"] is False
+    assert lower["candidate_for_replication"] is False
+    assert lower["validation_status"] == "insufficient_holdout_sample"
     assert small["sample_gate_passed"] is False
 
 
