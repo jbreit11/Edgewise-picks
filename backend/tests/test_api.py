@@ -2934,3 +2934,56 @@ def test_mlb_season_player_stats_are_not_mislabeled_as_game_stats():
     )
     assert rows[0]["event_key"] == ""
     assert rows[0]["context"]["stat_scope"] == "season"
+
+
+def test_player_prop_settlement_supports_common_nfl_and_mlb_markets(monkeypatch):
+    from app.models import DataObservation, HistoricalMarketOutcome, MarketOddsSnapshot
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    start = datetime.now(timezone.utc) - timedelta(days=2)
+    db = TestingSessionLocal()
+    rows = []
+    cases = [
+        ("test:nfl:receiving-yards", "football", "NFL", "Justin Jefferson Receiving Yards", "Justin Jefferson", "receiving_yards", 95.5, 110.0),
+        ("mlb:987654", "baseball", "MLB", "Shohei Ohtani Home Runs", "Shohei Ohtani", "home_runs", 1.0, 2.0),
+    ]
+    for index, (event_key, sport, league, market_name, player, metric, line, actual) in enumerate(cases):
+        rows.extend([
+            MarketOddsSnapshot(
+                event_key=event_key, sport=sport, league=league, event_start_at=start,
+                market_type="player_prop", market_name=market_name, selection="Over",
+                line_value=line, odds_american=-110, bookmaker="TestBook", source="test",
+                source_record_id=f"nfl-mlb-prop-quote-{index}", snapshot_type="update",
+                observed_at=start - timedelta(hours=1),
+            ),
+            DataObservation(
+                sport=sport, league=league, event_key=event_key, event_start_at=start,
+                entity_type="event", entity_id=f"game-{index}", entity_name="Test game",
+                metric="game_status", value_text="Final", source="test",
+                source_record_id=f"nfl-mlb-prop-status-{index}",
+                observed_at=start + timedelta(hours=4), context={},
+            ),
+            DataObservation(
+                sport=sport, league=league, event_key=event_key, event_start_at=start,
+                entity_type="player", entity_id=f"player-{index}", entity_name=player,
+                metric=metric, value_number=actual, source="test",
+                source_record_id=f"nfl-mlb-prop-stat-{index}",
+                observed_at=start + timedelta(hours=4), context={"stat_scope": "game"},
+            ),
+        ])
+    db.add_all(rows)
+    db.commit()
+    db.close()
+
+    response = client.post(
+        "/api/data/settle-market-history",
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["player_props_settled_from_game_stats"] == 2
+    db = TestingSessionLocal()
+    outcomes = db.query(HistoricalMarketOutcome).filter(
+        HistoricalMarketOutcome.market_type == "player_prop"
+    ).all()
+    assert len(outcomes) == 2
+    assert all(outcome.result == "win" for outcome in outcomes)
+    db.close()
