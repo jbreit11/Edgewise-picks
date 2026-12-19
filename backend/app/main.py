@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, scoreboard
+from .data_sources import PROVIDERS, ProviderError, scoreboard, sportscore_data
 from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .schemas import (
     BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
@@ -83,7 +83,7 @@ def list_data_providers():
 
 @app.get("/api/data/scoreboard")
 def get_free_scoreboard(
-    sport: str = Query(pattern="^(baseball|basketball|soccer)$"),
+    sport: str = Query(pattern="^(baseball|basketball|soccer|cricket|tennis)$"),
     date_value: str | None = Query(default=None, alias="date"),
 ):
     """Fetch a limited live scoreboard from a documented free provider."""
@@ -94,6 +94,24 @@ def get_free_scoreboard(
             raise HTTPException(status_code=422, detail="Date must use YYYY-MM-DD format.")
     try:
         return scoreboard(sport, date_value)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/data/sportscore/{resource}")
+def get_sportscore_data(
+    resource: str = Query(pattern="^(match|team|standings|topscorers|player|leaders|team-leaders|bracket|tracker)$"),
+    sport: str = Query(pattern="^(soccer|football|basketball|cricket|tennis)$"),
+    slug: str | None = Query(default=None, min_length=1, max_length=120),
+    match_id: str | None = Query(default=None, alias="id", min_length=1, max_length=120),
+    limit: int = Query(default=20, ge=1, le=50),
+    stat: str | None = Query(default=None, pattern="^(goals|assists)$"),
+):
+    """Access documented SportScore match, player, standings and leader endpoints."""
+    try:
+        return sportscore_data(resource, sport, slug, match_id, limit, stat)
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
