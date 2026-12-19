@@ -3187,3 +3187,57 @@ def test_nfl_player_stats_refresh_crosswalks_game_ids_to_espn_odds_ids(monkeypat
     assert aliased.value_number == 112
     assert aliased.context["stat_scope"] == "game"
     db.close()
+
+
+
+def test_mlb_game_log_refresh_crosswalks_game_pks_to_espn_odds_ids(monkeypatch):
+    from app.models import DataObservation
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    game_row = sample_observation(
+        sport="baseball", league="MLB", entity_type="player", entity_id="660271",
+        metric="home_runs", value_number=2, value_text=None, source="mlb_stats_api",
+        source_record_id="660271:mlb:778899:hitting:gameLog:home_runs",
+        observed_at="2026-07-10T23:00:00+00:00",
+        context={"season": "2026", "split": "gameLog", "stat_scope": "game",
+                 "game_pk": "778899", "game_date": "2026-07-10"},
+    )
+    game_row["event_key"] = "mlb:778899"
+    monkeypatch.setattr(main_module, "mlb_player_stats", lambda *args: {
+        "checked_at": "2026-07-10T23:05:00+00:00",
+        "normalized_observations": [game_row],
+    })
+    monkeypatch.setattr(main_module, "mlb_scoreboard", lambda day: {
+        "data": {"dates": [{"games": [{
+            "gamePk": 778899,
+            "teams": {
+                "away": {"team": {"name": "Chicago Cubs"}},
+                "home": {"team": {"name": "Milwaukee Brewers"}},
+            },
+        }]}]},
+    })
+    monkeypatch.setattr(main_module, "espn_scoreboard", lambda sport, day: {
+        "data": {"events": [{
+            "id": "401888888",
+            "competitions": [{"competitors": [
+                {"team": {"displayName": "Chicago Cubs"}},
+                {"team": {"displayName": "Milwaukee Brewers"}},
+            ]}],
+        }]},
+    })
+    response = client.post(
+        "/api/data/mlb/player/660271/stats/refresh",
+        params={"season": 2026, "group": "hitting", "stats": "gameLog"},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    db = TestingSessionLocal()
+    aliased = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:baseball:MLB:401888888",
+        DataObservation.entity_id == "660271",
+        DataObservation.metric == "home_runs",
+    ).first()
+    assert aliased is not None
+    assert aliased.value_number == 2
+    assert aliased.context["stat_scope"] == "game"
+    assert aliased.context["event_key_alias_of"] == "mlb:778899"
+    db.close()
