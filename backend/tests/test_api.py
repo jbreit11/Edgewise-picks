@@ -453,3 +453,29 @@ def test_straight_backtest_reports_fixed_tier_stake_results(monkeypatch):
     assert tiers["Strong"]["net_profit"] == -1.82
     assert tiers["Elite"]["net_profit"] == -2.73
     assert tiers["Lean"]["win_rate_percent"] == 50
+
+
+def test_parlay_backtest_excludes_pushes_from_roi_stake_denominator(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"push-a","sport":"Basketball","league":"Test","event_start_at":"2024-07-01T18:00:00Z","selection":"Side A","odds_american":-110,"result":"push","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"push-b","sport":"Basketball","league":"Test","event_start_at":"2024-07-01T19:00:00Z","selection":"Side B","odds_american":-110,"result":"push","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"win-c","sport":"Basketball","league":"Test","event_start_at":"2024-07-01T20:00:00Z","selection":"Side C","odds_american":-110,"result":"win","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post(
+        "/api/backtest/historical/import",
+        json={"outcomes": rows},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert imported.status_code == 201
+    response = client.get(
+        "/api/backtest/moneyline-parlays",
+        params={"category":"favorites","legs":2,"start_date":"2024-07-01","end_date":"2024-07-01","stake":10},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["combinations_tested"] == 3
+    assert data["pushes"] == 1
+    assert data["wins"] == 2
+    assert data["total_staked"] == 20
+    assert data["roi_percent"] == pytest.approx(36.36, abs=0.02)
