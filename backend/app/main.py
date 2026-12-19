@@ -467,13 +467,14 @@ def get_priority_sports_data(
     game_id: int | None = Query(default=None, ge=1),
     team: str | None = Query(default=None, min_length=2, max_length=3),
     player_id: int | None = Query(default=None, ge=1),
+    stat_path: str | None = Query(default=None, max_length=30),
 ):
     """Fetch priority-season data from free NFL, NCAA men's basketball and NHL sources."""
     try:
         if sport == "nfl":
             result = nflverse_data(resource, season)
         elif sport == "ncaab":
-            result = ncaa_basketball_data(resource, date_value, season)
+            result = ncaa_basketball_data(resource, date_value, season, game_id, stat_path)
         else:
             result = nhl_data(resource, date_value, game_id, team, player_id)
     except ValueError as exc:
