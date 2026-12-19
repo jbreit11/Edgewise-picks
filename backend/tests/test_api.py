@@ -3713,8 +3713,8 @@ def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
     assert half.json()["last_5"]["average"] == pytest.approx(27.0)
     assert ppr.json()["last_5"]["average"] == pytest.approx(29.0)
     assert ppr.json()["games_available"] == 1
-    assert ppr.json()["game_logs"][0]["stat_metric_coverage_percent"] == 100.0
-    assert ppr.json()["game_logs"][0]["stat_metrics_missing"] == []
-    assert ppr.json()["average_stat_metric_coverage_percent"] == 100.0
+    assert ppr.json()["game_logs"][0]["stat_metric_coverage_percent"] == 90.0
+    assert ppr.json()["game_logs"][0]["stat_metrics_missing"] == ["two_point_conversions"]
+    assert ppr.json()["average_stat_metric_coverage_percent"] == 90.0
     assert "treated as zero" in ppr.json()["data_note"]
     assert "not forward projections" in ppr.json()["data_note"]
