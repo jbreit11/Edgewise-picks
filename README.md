@@ -22,3 +22,20 @@ The GitHub Actions workflow in `.github/workflows/deploy.yml` builds and deploys
 
 ## Important limitations
 This is an early working tracker, not a live betting-picks service. Live odds, injuries, lineups, weather, AI-generated predictions, sportsbook integrations, cloud accounts, and automated refreshes are not connected. Performance numbers reflect only picks manually entered and settled in this browser. No outcome or profit is guaranteed.
+
+
+## Backend foundation (early development)
+A separate FastAPI service now provides:
+- A health endpoint at `/health`.
+- Persistent pick records in SQLite locally (PostgreSQL can be supplied through `DATABASE_URL` for hosting).
+- Server-side fixed stakes for Lean ($10), Strong ($20), and Elite ($30).
+- Pregame-only pick creation and settlement only after event start.
+- Duplicate-settlement protection and automated API tests.
+
+### Run the backend locally
+1. From the `backend` folder, create a Python virtual environment.
+2. Install dependencies with `pip install -r requirements-dev.txt`.
+3. Start the API with `uvicorn app.main:app --reload`.
+4. Open `/docs` on the local API address to inspect and try the endpoints.
+
+The backend is not hosted or connected to the Android app yet. The app still uses browser storage until we deploy the API, connect the screens, and verify cloud persistence. Do not add API keys or passwords to this repository.
