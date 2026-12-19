@@ -3790,6 +3790,14 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
                 source_record_id="spread-gb", snapshot_type="update", observed_at=observed,
             ),
         ])
+        db.add(MarketOddsSnapshot(
+            event_key="espn:nfl:nfl:odds-compare", sport="nfl", league="NFL",
+            event_start_at=observed + timedelta(days=1), market_type="moneyline",
+            market_name="Moneyline", selection="GB", line_value=None,
+            odds_american=-190, bookmaker="DraftKings", source="test",
+            source_record_id="gb-dk-old", snapshot_type="update",
+            observed_at=observed - timedelta(hours=2),
+        ))
         db.commit()
 
     response = client.get("/api/odds/compare", params={
