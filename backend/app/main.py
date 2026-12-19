@@ -345,6 +345,8 @@ def backtest_straight_bets(
     market_type: str | None = Query(default=None, pattern="^(moneyline|spread|total|player_prop)$"),
     sport: str | None = None,
     league: str | None = None,
+    bookmaker: str | None = None,
+    market_name: str | None = None,
     stake: float = Query(default=10.0, gt=0, le=100000),
     db: Session = Depends(get_db),
 ):
@@ -363,6 +365,10 @@ def backtest_straight_bets(
         statement = statement.where(HistoricalMarketOutcome.sport == sport)
     if league:
         statement = statement.where(HistoricalMarketOutcome.league == league)
+    if bookmaker:
+        statement = statement.where(HistoricalMarketOutcome.bookmaker == bookmaker)
+    if market_name:
+        statement = statement.where(HistoricalMarketOutcome.market_name == market_name)
     rows = list(db.scalars(statement).all())
     wins = sum(row.result == "win" for row in rows)
     losses = sum(row.result == "loss" for row in rows)
@@ -377,6 +383,7 @@ def backtest_straight_bets(
             net_profit -= stake
     return {
         "market_type": market_type, "sport": sport, "league": league,
+        "bookmaker": bookmaker, "market_name": market_name,
         "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
         "bets_tested": len(rows), "wins": wins, "losses": losses, "pushes": pushes,
         "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
