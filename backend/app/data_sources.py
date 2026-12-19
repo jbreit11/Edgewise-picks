@@ -771,7 +771,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     number = float(raw)
                 except (TypeError, ValueError):
                     continue
-                if not number == number:
+                if not math.isfinite(number):
                     continue
                 output.append({
                     "sport": "nfl", "league": "NFL",
