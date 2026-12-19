@@ -86,3 +86,8 @@ The backend now has a source-attributed `data_observations` table for normalized
 - Values must be numeric or text; source and observed timestamp are retained so downstream models can audit freshness and provenance.
 
 This is a storage and ingestion foundation, not an automated feed yet. Provider adapters must map their source-specific responses into this normalized format before they can drive picks. Do not accept client-supplied data as trusted model truth without source validation, freshness checks and quality rules. The current import key is a shared server secret; never put it in the public frontend. Before production, add user-level access control for private picks and a dedicated ingestion service/secret rotation.
+
+
+### Data freshness monitoring
+
+`GET /api/data/quality` groups stored observations by sport, source and metric, reports record counts and newest observation times, and labels groups fresh or stale. Initial default freshness limits are 2 minutes for live scores, 30 minutes for injuries/lineups, 1 hour for weather, 6 hours for standings, and 24 hours for player/team/season stats and schedules. Unknown metric names use a 24-hour default and are explicitly flagged. These are configurable engineering guardrails, not claims that a provider updates at those intervals or that its data is accurate. The prediction engine should reject stale critical inputs rather than quietly treating them as current.
