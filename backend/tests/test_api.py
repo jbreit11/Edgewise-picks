@@ -3684,6 +3684,39 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     assert "not adjusted" in defense["note"]
 
 
+def test_nfl_fantasy_baseline_reports_opportunity_usage_separately():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for week, (targets, receptions, carries, snap_pct) in enumerate([
+            (10, 7, 2, 82.0), (8, 5, 3, 79.0), (6, 4, 4, 75.0),
+            (4, 3, 5, 70.0), (2, 1, 6, 65.0), (5, 3, 4, 72.0),
+        ], start=1):
+            event = f"nfl:usage-{week}"
+            for index, (metric, value) in enumerate({
+                "receiving_yards": 50, "targets": targets, "receptions": receptions,
+                "carries": carries, "snap_pct": snap_pct,
+            }.items()):
+                db.add(DataObservation(
+                    sport="nfl", league="NFL", entity_type="player",
+                    entity_id="usage-player", entity_name="Usage Player",
+                    metric=metric, value_number=value, unit="",
+                    source="nflverse", source_record_id=f"usage-{week}-{metric}",
+                    event_key=event, observed_at=base + timedelta(days=week, seconds=index),
+                    context={"stat_scope":"game", "game_date":f"2026-11-{week:02d}"},
+                ))
+        db.commit()
+
+    response = client.get("/api/data/players/usage-player/fantasy-baseline")
+    assert response.status_code == 200
+    usage = response.json()["opportunity_usage"]
+    assert usage["targets"]["games_with_data"] == 6
+    assert usage["targets"]["last_5_average"] == pytest.approx(6.0)
+    assert usage["targets"]["previous_5_average"] == pytest.approx(5.0)
+    assert usage["targets"]["recent_change"] == pytest.approx(1.0)
+    assert usage["snap_pct"]["last_5_average"] == pytest.approx(74.2)
+
 def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
     from app.models import DataObservation
 
