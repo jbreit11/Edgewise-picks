@@ -1759,7 +1759,14 @@ def scan_historical_league_edges(
             "win_rate_percent": round(wins / settled * 100, 2) if settled else 0.0,
             "win_rate_95_ci_low_percent": low, "win_rate_95_ci_high_percent": high,
             "net_profit": round(net, 2), "roi_percent": round(net / risked * 100, 2) if risked else 0.0,
-            "average_odds_american": round(sum(row.odds_american for row in items) / len(items), 1) if items else None,
+            # American odds are nonlinear, so averaging their signed values is
+            # misleading. Report average decimal payout and mean raw implied chance.
+            "average_decimal_odds": round(sum(decimal_odds(row.odds_american) for row in items) / len(items), 4) if items else None,
+            "average_implied_probability_percent": round(sum(
+                (100 / (row.odds_american + 100)) if row.odds_american > 0
+                else (abs(row.odds_american) / (abs(row.odds_american) + 100))
+                for row in items
+            ) / len(items) * 100, 2) if items else None,
             "first_event": min((as_utc(row.event_start_at) for row in items), default=None).isoformat() if items else None,
             "last_event": max((as_utc(row.event_start_at) for row in items), default=None).isoformat() if items else None,
         }
