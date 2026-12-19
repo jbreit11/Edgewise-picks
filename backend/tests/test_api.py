@@ -715,3 +715,35 @@ def test_event_weather_uses_archive_supported_variables_for_past_games(monkeypat
     assert "archive-api.open-meteo.com" in captured["url"]
     assert "precipitation_probability" not in captured["url"]
     assert result["event_conditions"]["temperature_2m"] == 35
+
+
+
+def test_venue_lookup_distinguishes_fixed_dome_open_air_and_retractable():
+    lambeau = client.get("/api/data/venues/Lambeau%20Field").json()
+    allegiant = client.get("/api/data/venues/Allegiant%20Stadium").json()
+    att_unknown = client.get("/api/data/venues/AT%26T%20Stadium").json()
+    att_open = client.get("/api/data/venues/AT%26T%20Stadium", params={"roof_status": "open"}).json()
+    assert lambeau["roof_type"] == "open_air"
+    assert lambeau["weather_impact"] == "outdoor_conditions_apply"
+    assert allegiant["roof_type"] == "fixed_dome"
+    assert allegiant["roof_status"] == "closed"
+    assert allegiant["weather_impact"] == "not_applicable_to_play"
+    assert att_unknown["roof_type"] == "retractable"
+    assert att_unknown["roof_status"] == "unknown"
+    assert att_unknown["weather_impact"] == "unknown_until_roof_status_confirmed"
+    assert att_open["roof_status"] == "open"
+    assert att_open["weather_impact"] == "outdoor_conditions_apply"
+
+
+def test_unknown_venue_is_not_assumed_outdoors():
+    result = client.get("/api/data/venues/Unlisted%20Stadium").json()
+    assert result["roof_type"] == "unknown"
+    assert result["weather_impact"] == "unknown"
+    assert result["coordinates"] is None
+
+
+def test_loan_depot_park_is_retractable_not_fixed_dome():
+    result = client.get("/api/data/venues/loanDepot%20park").json()
+    assert result["roof_type"] == "retractable"
+    assert result["roof_status"] == "unknown"
+    assert result["weather_impact"] == "unknown_until_roof_status_confirmed"
