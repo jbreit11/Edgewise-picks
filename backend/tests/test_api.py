@@ -1933,3 +1933,36 @@ def test_espn_global_event_odds_route_normalizes_quotes(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["normalized_quotes"][0]["league"] == "eng.2"
+
+
+def test_league_edge_scan_ranks_segments_and_enforces_sample_gate():
+    from app.models import HistoricalMarketOutcome
+    db = TestingSessionLocal()
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for index in range(12):
+        db.add(HistoricalMarketOutcome(
+            event_key=f"lower-league-{index}", sport="soccer", league="England League Two",
+            event_start_at=start + timedelta(days=index), market_type="moneyline",
+            market_name="Match Result", selection="Home", line_value=None,
+            odds_american=120, result="win" if index < 8 else "loss",
+            bookmaker="TestBook", is_closing_line=True,
+        ))
+    for index in range(3):
+        db.add(HistoricalMarketOutcome(
+            event_key=f"ncaab-small-{index}", sport="ncaab", league="NCAA D-I",
+            event_start_at=start + timedelta(days=index), market_type="spread",
+            market_name="Point Spread", selection="Home -3.5", line_value=-3.5,
+            odds_american=-110, result="win", bookmaker="TestBook", is_closing_line=True,
+        ))
+    db.commit()
+    db.close()
+    response = client.get("/api/backtest/league-edge-scan", params={"min_bets": 10})
+    assert response.status_code == 200
+    data = response.json()
+    lower = next(item for item in data["segments"] if item["league"] == "England League Two")
+    small = next(item for item in data["segments"] if item["league"] == "NCAA D-I")
+    assert lower["sample_gate_passed"] is True
+    assert lower["roi_percent"] == 46.67
+    assert lower["net_profit"] == 56.0
+    assert lower["win_rate_95_ci_low_percent"] < lower["win_rate_percent"]
+    assert small["sample_gate_passed"] is False
