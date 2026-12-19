@@ -150,6 +150,8 @@ class BacktestSummary(BaseModel):
     total_staked: float
     net_profit: float
     roi_percent: float
+    synchronized_odds_verified: bool
+    rows_skipped_unknown_bookmaker: int
     data_note: str
 
 
