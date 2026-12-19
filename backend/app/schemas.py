@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -171,6 +171,13 @@ class HistoricalMarketOutcomeCreate(BaseModel):
     result: Result
     bookmaker: str = Field(default="", max_length=100)
     is_closing_line: bool = True
+
+    @field_validator("event_start_at")
+    @classmethod
+    def require_timezone_aware_event_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Event start time must include a timezone offset.")
+        return value.astimezone(timezone.utc)
 
     @field_validator("odds_american")
     @classmethod
