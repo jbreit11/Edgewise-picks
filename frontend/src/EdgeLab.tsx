@@ -11,7 +11,7 @@ type Segment = {
   validation_status: string; candidate_for_replication: boolean;
 };
 type ScanResult = {
-  closing_line_rows_scanned: number; segments_found: number; minimum_settled_bets: number;
+  closing_line_rows_scanned: number; pre_event_snapshot_rows_scanned: number; price_basis_filter: string; segments_found: number; minimum_settled_bets: number;
   flat_stake: number; training_fraction: number; holdout_fraction: number;
   segments: Segment[]; warning: string;
 };
@@ -30,6 +30,7 @@ export default function EdgeLab() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [includeSnapshots, setIncludeSnapshots] = useState(false);
 
   const candidates = useMemo(() => result?.segments.filter(item => item.candidate_for_replication) ?? [], [result]);
   async function runScan() {
@@ -37,6 +38,7 @@ export default function EdgeLab() {
     setLoading(true); setError(''); setResult(null);
     try {
       const params = new URLSearchParams({ min_bets: minBets, stake: '10' });
+      if (includeSnapshots) params.set('include_pre_event_snapshots', 'true');
       if (sport !== 'all') params.set('sport', sport);
       if (market !== 'all') params.set('market_type', market);
       if (startDate) params.set('start_date', startDate);
@@ -52,7 +54,7 @@ export default function EdgeLab() {
   const visible = (result?.segments ?? []).filter(item => showAll || item.sample_gate_passed || item.candidate_for_replication);
   return <section className="panel edge-lab">
     <div className="panelhead"><div><div className="eyebrow">RESEARCH ENGINE</div><h2>Edge Lab</h2></div><span className="status">Out-of-sample testing</span></div>
-    <p className="muted">Search historical closing-line results across sports, leagues, markets and bookmakers. The scanner separates older results used for discovery from the newest 30% held aside as a chronological test.</p>
+    <p className="muted">Search historical results across sports, leagues, markets and bookmakers. The scanner separates older results used for discovery from the newest 30% held aside as a chronological test. Verified closing lines are the default.</p>
     <div className="form">
       <div className="two">
         <label>Sport<select value={sport} onChange={e => setSport(e.target.value)}>
@@ -67,12 +69,13 @@ export default function EdgeLab() {
         <label>Start date (optional)<input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}/></label>
       </div>
       <label>End date (optional)<input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}/></label>
+      <label className="inline-check"><input type="checkbox" checked={includeSnapshots} onChange={e => setIncludeSnapshots(e.target.checked)}/> Include latest pregame snapshots (proxy prices, not verified closing lines)</label>
       <button type="button" className="primary" disabled={loading} onClick={runScan}>{loading ? 'Scanning historical data…' : 'Run Edge Lab scan'}</button>
     </div>
     {error && <p className="error">{error}</p>}
     {result && <>
       <div className="stats">
-        <article><small>HISTORICAL ROWS</small><strong>{result.closing_line_rows_scanned.toLocaleString()}</strong></article>
+        <article><small>{includeSnapshots ? "CLOSING + PROXY ROWS" : "VERIFIED CLOSING ROWS"}</small><strong>{(result.closing_line_rows_scanned + (includeSnapshots ? result.pre_event_snapshot_rows_scanned : 0)).toLocaleString()}</strong></article>
         <article><small>SEGMENTS FOUND</small><strong>{result.segments_found.toLocaleString()}</strong></article>
         <article><small>HOLDOUT CANDIDATES</small><strong>{candidates.length}</strong></article>
       </div>
@@ -92,6 +95,7 @@ export default function EdgeLab() {
           <td>{item.candidate_for_replication ? <span className="positive">Replicate next</span> : item.validation_status === 'failed_holdout' ? <span className="negative">Failed holdout</span> : <span className="muted">More data needed</span>}</td>
         </tr>)}
       </tbody></table></div> : <p className="muted">No segments match the selected filters and display rules.</p>}
+      {includeSnapshots && <p className="backtest-note">Proxy-price mode is on: {result.pre_event_snapshot_rows_scanned.toLocaleString()} latest pre-event snapshot rows are included. They are not verified closing lines and must not be presented as exact-close performance.</p>}
       <p className="backtest-note">{result.warning}</p>
     </>}
     {!result && !error && <p className="data-empty">Run a scan after the backend is connected and historical closing-line outcomes have been imported.</p>}
