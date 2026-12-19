@@ -747,3 +747,57 @@ def test_loan_depot_park_is_retractable_not_fixed_dome():
     assert result["roof_type"] == "retractable"
     assert result["roof_status"] == "unknown"
     assert result["weather_impact"] == "unknown_until_roof_status_confirmed"
+
+
+
+def test_event_context_skips_weather_for_fixed_dome(monkeypatch):
+    def should_not_fetch(*args, **kwargs):
+        raise AssertionError("Outdoor weather must not be fetched for a fixed dome")
+    monkeypatch.setattr(main_module, "event_weather", should_not_fetch)
+    response = client.get(
+        "/api/data/event-context",
+        params={"venue_name": "Allegiant Stadium", "date": "2026-12-21"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["venue"]["roof_type"] == "fixed_dome"
+    assert data["weather"] is None
+    assert data["weather_decision"] == "ignored_indoor_game"
+
+
+def test_event_context_blocks_retractable_roof_weather_until_confirmed(monkeypatch):
+    def should_not_fetch(*args, **kwargs):
+        raise AssertionError("Weather must be blocked while roof status is unknown")
+    monkeypatch.setattr(main_module, "event_weather", should_not_fetch)
+    response = client.get(
+        "/api/data/event-context",
+        params={"venue_name": "AT&T Stadium", "date": "2026-12-21"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["venue"]["roof_type"] == "retractable"
+    assert data["venue"]["roof_status"] == "unknown"
+    assert data["weather"] is None
+    assert data["weather_decision"] == "blocked_until_retractable_roof_status_confirmed"
+
+
+def test_event_context_uses_weather_for_verified_open_air_venue(monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "event_weather",
+        lambda latitude, longitude, event_date, event_hour=None: {
+            "provider": "test_weather",
+            "latitude": latitude,
+            "longitude": longitude,
+            "event_date": event_date,
+        },
+    )
+    response = client.get(
+        "/api/data/event-context",
+        params={"venue_name": "Lambeau Field", "date": "2026-12-21", "event_hour": 19},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["weather_decision"] == "usable_as_outdoor_game_conditions"
+    assert data["weather"]["provider"] == "test_weather"
+    assert data["venue"]["roof_type"] == "open_air"
