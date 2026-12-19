@@ -17,7 +17,7 @@ type PlayerMetric = { metric: string; value_number: number | null; value_text: s
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
-type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
+type PropBaseline = { requested_opponent_team_id?: string | null; requested_opponent_matchup_found?: boolean; recency_weighted_baseline?: { games_sampled: number; estimated_value: number; historical_weighted_over_rate_pct: number; historical_weighted_under_rate_pct: number; historical_weighted_push_rate_pct: number; weighted_standard_deviation: number; note: string } | null; games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
 type FantasyBaseline = { scoring: string; games_available: number; average_stat_metric_coverage_percent: number | null; opportunity_usage: Record<string, { games_with_data: number; last_5_average: number | null; last_10_average: number | null; previous_5_average: number | null; recent_change: number | null; metric_unit: string }>; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
@@ -219,6 +219,7 @@ export default function SportsDataCenter() {
   const [playerError, setPlayerError] = useState('');
   const [propMetric, setPropMetric] = useState('points');
   const [propLine, setPropLine] = useState('20.5');
+  const [propOpponentTeamId, setPropOpponentTeamId] = useState('');
   const [propBaselines, setPropBaselines] = useState<Record<string, PropBaseline>>({});
   const [propLoading, setPropLoading] = useState<string | null>(null);
   const [propError, setPropError] = useState('');
@@ -247,10 +248,12 @@ export default function SportsDataCenter() {
     if (!API_BASE) { setPropError('The backend must be hosted before prop baselines can run.'); return; }
     const line = Number(propLine);
     if (!Number.isFinite(line) || !propLine.trim()) { setPropError('Enter a valid prop line.'); return; }
-    const key = player.sport + ':' + player.player_id + ':' + metric;
+    const opponentId = player.sport === 'nfl' ? propOpponentTeamId.trim().toUpperCase() : '';
+    const key = player.sport + ':' + player.player_id + ':' + metric + ':' + opponentId;
     setPropLoading(key); setPropError('');
     try {
       const params = new URLSearchParams({sport: player.sport, metric, line: String(line)});
+      if (opponentId) params.set('opponent_team_id', opponentId);
       const response = await fetch(API_BASE + '/api/data/players/' + encodeURIComponent(player.player_id) + '/prop-baseline?' + params.toString());
       if (!response.ok) throw new Error('Prop baseline request failed (' + response.status + ').');
       const data = await response.json();
@@ -475,13 +478,20 @@ export default function SportsDataCenter() {
             </select></label>
             <label>Sportsbook line<input type="number" step="0.5" value={propLine} onChange={event => setPropLine(event.target.value)}/></label>
           </div>
-          <button type="button" disabled={propLoading === player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)} onClick={() => loadPropBaseline(player, selectedPropMetric(player, propMetric))}>
-            {propLoading === player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric) ? 'Calculating…' : 'Analyze recent games'}
+          {player.sport === 'nfl' && <label>Upcoming opponent team ID (optional)<input value={propOpponentTeamId} onChange={event => setPropOpponentTeamId(event.target.value.toUpperCase())} placeholder="e.g. GB, CHI, DET" maxLength={8}/></label>}
+          <button type="button" disabled={propLoading === player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric) + ':' + (player.sport === 'nfl' ? propOpponentTeamId.trim().toUpperCase() : '')} onClick={() => loadPropBaseline(player, selectedPropMetric(player, propMetric))}>
+            {propLoading === player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric) + ':' + (player.sport === 'nfl' ? propOpponentTeamId.trim().toUpperCase() : '') ? 'Calculating…' : 'Analyze recent games'}
           </button>
           {propError && <p className="error">{propError}</p>}
-          {propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)] && (() => {
-            const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)];
+          {propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric) + ':' + (player.sport === 'nfl' ? propOpponentTeamId.trim().toUpperCase() : '')] && (() => {
+            const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric) + ':' + (player.sport === 'nfl' ? propOpponentTeamId.trim().toUpperCase() : '')];
             return <>
+            {baseline.recency_weighted_baseline && <div className="stats">
+              <article><small>RECENCY-WEIGHTED BASELINE</small><strong>{baseline.recency_weighted_baseline.estimated_value}</strong><small>{baseline.recency_weighted_baseline.games_sampled} games · research estimate, not forecast</small></article>
+              <article><small>WEIGHTED OVER / UNDER / PUSH</small><strong>{baseline.recency_weighted_baseline.historical_weighted_over_rate_pct}% / {baseline.recency_weighted_baseline.historical_weighted_under_rate_pct}% / {baseline.recency_weighted_baseline.historical_weighted_push_rate_pct}%</strong><small>Weighted historical frequencies at line {baseline.line}</small></article>
+              <article><small>WEIGHTED VOLATILITY</small><strong>{baseline.recency_weighted_baseline.weighted_standard_deviation}</strong><small>Weighted standard deviation</small></article>
+            </div>}
+            {baseline.requested_opponent_team_id && <p className="muted smallnote">Requested matchup: {baseline.requested_opponent_team_id} · {baseline.requested_opponent_matchup_found ? 'Historical position-defense data found.' : 'No matching position-defense sample found; do not assume neutral defense.'}</p>}
             <div className="stats">
               <article><small>LAST 5 AVG</small><strong>{baseline.last_5.average ?? '—'}</strong><small>{baseline.last_5.games} games</small></article>
               <article><small>LAST 5 MEDIAN</small><strong>{baseline.last_5.median ?? '—'}</strong><small>Middle result</small></article>
