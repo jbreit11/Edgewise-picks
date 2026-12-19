@@ -1019,8 +1019,9 @@ def get_odds_movement(
     ).scalars().all()
     groups = {}
     for row in rows:
+        quote_identity = row.source_record_id.split("::", 1)[0]
         key = (row.event_key, row.market_type, row.market_name, row.selection,
-               row.bookmaker, row.line_value)
+               row.bookmaker, quote_identity)
         groups.setdefault(key, []).append(row)
     movements = []
     for key, quotes in groups.items():
