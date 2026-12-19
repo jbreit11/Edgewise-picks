@@ -3682,3 +3682,35 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     assert wr["production_allowed"]["receptions"]["average_allowed"] == 9
     assert te["production_allowed"]["receiving_yards"]["average_allowed"] == 35
     assert "not adjusted" in defense["note"]
+
+
+def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
+    from app.models import DataObservation
+
+    base = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    stats = {
+        "passing_yards": 250, "passing_tds": 2, "interceptions": 1,
+        "rushing_yards": 20, "rushing_tds": 1, "receptions": 4,
+        "receiving_yards": 30, "receiving_tds": 0, "fumbles_lost": 1,
+    }
+    with TestingSessionLocal() as db:
+        for index, (metric, value) in enumerate(stats.items()):
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id="fantasy-player", entity_name="Fantasy Player",
+                metric=metric, value_number=value, unit="",
+                source="nflverse", source_record_id=f"fantasy-{index}",
+                event_key="nfl:fantasy-game-1", observed_at=base + timedelta(seconds=index),
+                context={"stat_scope":"game", "game_date":"2026-10-01"},
+            ))
+        db.commit()
+
+    standard = client.get("/api/data/players/fantasy-player/fantasy-baseline", params={"scoring":"standard"})
+    half = client.get("/api/data/players/fantasy-player/fantasy-baseline", params={"scoring":"half_ppr"})
+    ppr = client.get("/api/data/players/fantasy-player/fantasy-baseline", params={"scoring":"ppr"})
+    assert standard.status_code == half.status_code == ppr.status_code == 200
+    assert standard.json()["last_5"]["average"] == pytest.approx(18.0)
+    assert half.json()["last_5"]["average"] == pytest.approx(20.0)
+    assert ppr.json()["last_5"]["average"] == pytest.approx(22.0)
+    assert ppr.json()["games_available"] == 1
+    assert "not forward projections" in ppr.json()["data_note"]
