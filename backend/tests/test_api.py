@@ -1842,3 +1842,58 @@ def test_data_quality_uses_live_score_and_injury_specific_freshness_limits(monke
     assert limits["game_status"] == 120
     assert limits["home_score"] == 120
     assert limits["practice_status"] == 1800
+
+
+def test_espn_international_soccer_scoreboard_normalizes_event_and_scores():
+    payload = {"events": [{
+        "id": "555", "name": "Away FC at Home FC", "date": "2026-12-20T19:00:00Z",
+        "competitions": [{
+            "status": {"type": {"name": "STATUS_FINAL", "description": "Final", "completed": True}},
+            "competitors": [
+                {"homeAway": "home", "score": "2", "team": {"id": "10", "displayName": "Home FC", "abbreviation": "HOM"}},
+                {"homeAway": "away", "score": "1", "team": {"id": "20", "displayName": "Away FC", "abbreviation": "AWY"}},
+            ],
+        }],
+    }]}
+    rows = data_sources.normalize_espn_scoreboard(payload, "soccer", "eng.2", "2026-12-20T20:00:00+00:00")
+    assert len(rows) == 3
+    assert rows[0]["event_key"] == "espn:soccer:eng.2:555"
+    assert rows[0]["value_text"] == "Final"
+    assert rows[1]["metric"] == "home_score" and rows[1]["value_number"] == 2
+    assert rows[2]["metric"] == "away_score" and rows[2]["value_number"] == 1
+
+
+def test_espn_global_league_catalog_and_scoreboard_route(monkeypatch):
+    assert "eng.2" in data_sources.ESPN_SOCCER_LEAGUES
+    assert "ahl" in data_sources.ESPN_OTHER_LEAGUES["hockey"]
+    assert "euroleague" in data_sources.ESPN_OTHER_LEAGUES["basketball"]
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
+        "provider": "espn_public_data", "sport": sport, "league": league,
+        "checked_at": "2026-12-20T20:00:00+00:00", "source_url": "https://example.test",
+        "data": {"events": [{"id": "555"}]},
+    })
+    response = client.get("/api/data/espn/soccer/eng.2/scoreboard", params={"date": "2026-12-20"})
+    assert response.status_code == 200
+    assert response.json()["league"] == "eng.2"
+
+
+def test_espn_global_league_refresh_persists_normalized_rows(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
+        "provider": "espn_public_data", "sport": sport, "league": league,
+        "checked_at": "2026-12-20T20:00:00+00:00", "source_url": "https://example.test",
+        "data": {"events": [{
+            "id": "555", "date": "2026-12-20T19:00:00Z",
+            "competitions": [{"status": {"type": {"description": "Final", "completed": True}},
+                "competitors": [
+                    {"homeAway": "home", "score": "2", "team": {"id": "10", "displayName": "Home FC"}},
+                    {"homeAway": "away", "score": "1", "team": {"id": "20", "displayName": "Away FC"}},
+                ]}],
+        }]},
+    })
+    response = client.post(
+        "/api/data/espn/soccer/eng.2/scoreboard/refresh",
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 3
