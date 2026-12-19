@@ -377,7 +377,7 @@ def backtest_straight_bets(
     total_staked = decided * stake
     net_profit = 0.0
     odds_bands = [
-        ("-5000 to -301", lambda odds: odds <= -301),
+        ("-100000 to -301", lambda odds: odds <= -301),
         ("-300 to -201", lambda odds: -300 <= odds <= -201),
         ("-200 to -151", lambda odds: -200 <= odds <= -151),
         ("-150 to -101", lambda odds: -150 <= odds <= -101),
@@ -393,6 +393,34 @@ def backtest_straight_bets(
             net_profit += stake * (row.odds_american / 100 if row.odds_american > 0 else 100 / abs(row.odds_american))
         elif row.result == "loss":
             net_profit -= stake
+
+    def grouped_summary(attribute: str):
+        grouped = {}
+        for row in rows:
+            name = getattr(row, attribute) or "Unspecified"
+            grouped.setdefault(name, []).append(row)
+        summaries = []
+        for name, group_rows in grouped.items():
+            group_wins = sum(item.result == "win" for item in group_rows)
+            group_losses = sum(item.result == "loss" for item in group_rows)
+            group_pushes = sum(item.result == "push" for item in group_rows)
+            group_decided = group_wins + group_losses
+            group_profit = sum(
+                stake * (item.odds_american / 100 if item.odds_american > 0 else 100 / abs(item.odds_american))
+                if item.result == "win" else (-stake if item.result == "loss" else 0)
+                for item in group_rows
+            )
+            summaries.append({
+                "name": name,
+                "bets_tested": len(group_rows),
+                "wins": group_wins,
+                "losses": group_losses,
+                "pushes": group_pushes,
+                "win_rate_percent": round(group_wins / group_decided * 100, 2) if group_decided else 0.0,
+                "net_profit": round(group_profit, 2),
+                "roi_percent": round(group_profit / (group_decided * stake) * 100, 2) if group_decided else 0.0,
+            })
+        return sorted(summaries, key=lambda item: (-item["bets_tested"], item["name"].lower()))
     for label, matches in odds_bands:
         band_rows = [row for row in rows if matches(row.odds_american)]
         band_wins = sum(row.result == "win" for row in band_rows)
@@ -420,5 +448,9 @@ def backtest_straight_bets(
         "total_staked": round(total_staked, 2), "net_profit": round(net_profit, 2),
         "roi_percent": round(net_profit / total_staked * 100, 2) if total_staked else 0.0,
         "odds_band_breakdown": odds_band_breakdown,
+        "sport_breakdown": grouped_summary("sport"),
+        "league_breakdown": grouped_summary("league"),
+        "market_breakdown": grouped_summary("market_type"),
+        "bookmaker_breakdown": grouped_summary("bookmaker"),
         "data_note": "Historical closing-line straight bets only. Both sides are imported as separate selections; spreads, totals, moneylines and player props are analyzed independently. Results depend on imported data coverage and are not a prediction of future performance.",
     }
