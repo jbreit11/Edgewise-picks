@@ -14,6 +14,11 @@ The API is packaged in the included Dockerfile and listens on the port supplied 
 - `GET /api/backtest/straight-bets` evaluates straight bets over a date range, with optional filters for market type, sport, league, bookmaker, and market name. It reports sample size, wins, losses, pushes, win rate, total staked, net profit, and ROI. Pushes return the stake and are excluded from the settled-stake ROI denominator.
 - `GET /api/backtest/moneyline-parlays` evaluates historical same-day combinations by category, leg count, date range, optional sport, and stake. Parlays remain separate from straight-bet performance.
 - Backtests are capped at 50,000 combinations per request. The API only evaluates rows marked as closing lines.
+- `POST /api/data/settle-market-history` (protected by `HISTORICAL_IMPORT_KEY`) joins completed scoreboard observations with stored bookmaker odds snapshots and derives moneyline, spread, and total outcomes.
+- It selects the latest quote observed strictly before event start for each event/market/selection/line/bookmaker. These rows are labeled `latest_pre_event_snapshot`, **not verified closing lines**. Player props are skipped until player-level final-stat feeds are connected.
+- `GET /api/backtest/league-edge-scan` remains limited to verified closing-line rows by default. Set `include_pre_event_snapshots=true` only to inspect the explicitly labeled proxy sample; do not treat proxy results as exact-close profitability.
+- Re-running settlement is duplicate-safe. Odds and final-score observations must already be ingested; the endpoint does not fetch providers itself.
+- The historical market outcome model now includes a `price_basis` field. Before applying this model change to an existing production database, add a database migration; SQLAlchemy `create_all` does not alter existing tables.
 - A historical import is not included in the repository: we still need to find a suitable free or low-cost historical odds/results source. No paid provider should be purchased unless the user explicitly approves it. Results are only as complete and trustworthy as that source's coverage, timestamps, and bookmaker data.
 
 ## Before connecting the mobile app
