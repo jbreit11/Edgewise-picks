@@ -2062,6 +2062,38 @@ def test_league_edge_scan_ranks_segments_and_enforces_sample_gate():
     assert small["sample_gate_passed"] is False
 
 
+def test_league_edge_scan_keeps_selections_and_lines_separate():
+    from app.models import HistoricalMarketOutcome
+    db = TestingSessionLocal()
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for index in range(12):
+        db.add(HistoricalMarketOutcome(
+            event_key=f"totals-{index}", sport="ncaab", league="NCAA D-I",
+            event_start_at=start + timedelta(days=index), market_type="total",
+            market_name="Game Total", selection="Over", line_value=140.5,
+            odds_american=-110, result="win" if index < 8 else "loss",
+            bookmaker="TestBook", is_closing_line=True,
+        ))
+        db.add(HistoricalMarketOutcome(
+            event_key=f"totals-{index}", sport="ncaab", league="NCAA D-I",
+            event_start_at=start + timedelta(days=index), market_type="total",
+            market_name="Game Total", selection="Under", line_value=145.5,
+            odds_american=-110, result="loss" if index < 8 else "win",
+            bookmaker="TestBook", is_closing_line=True,
+        ))
+    db.commit()
+    db.close()
+    response = client.get("/api/backtest/league-edge-scan", params={"min_bets": 10})
+    assert response.status_code == 200
+    segments = [item for item in response.json()["segments"] if item["league"] == "NCAA D-I"]
+    assert len(segments) == 2
+    assert {(item["selection"], item["line_value"]) for item in segments} == {
+        ("Over", 140.5), ("Under", 145.5)
+    }
+    assert all(item["bets_tested"] == 12 for item in segments)
+    assert sorted(item["roi_percent"] for item in segments) == [-27.27, 36.36]
+
+
 def test_elo_ratings_exclude_games_at_or_after_pregame_cutoff():
     from app.models import DataObservation
     cutoff = datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc)
