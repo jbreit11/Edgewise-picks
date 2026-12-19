@@ -128,22 +128,30 @@ def persist_observations(db: Session, observations, batch_size: int = 400) -> tu
 
 
 def persist_market_odds(db: Session, quotes) -> tuple[int, int]:
-    """Upsert current bookmaker quotes by their stable event/market/provider key."""
+    """Keep a compact price-change history while refreshing unchanged quotes in place."""
     inserted = 0
-    updated = 0
+    refreshed = 0
     rows = [dict(row) for row in quotes]
     if not rows:
         return 0, 0
-    source_ids = {row["source_record_id"] for row in rows}
+    base_ids = {str(row["source_record_id"]) for row in rows}
+    conditions = []
+    for base_id in base_ids:
+        conditions.extend([
+            MarketOddsSnapshot.source_record_id == base_id,
+            MarketOddsSnapshot.source_record_id.like(base_id + "::%"),
+        ])
     stored = db.execute(
-        select(MarketOddsSnapshot)
-        .where(MarketOddsSnapshot.source_record_id.in_(source_ids))
+        select(MarketOddsSnapshot).where(or_(*conditions))
         .order_by(MarketOddsSnapshot.observed_at.desc())
     ).scalars().all()
-    existing = {}
+    history = {}
     for record in stored:
-        existing.setdefault(record.source_record_id, record)
+        base_id = record.source_record_id.split("::", 1)[0]
+        history.setdefault(base_id, []).append(record)
+
     for row in rows:
+        base_id = str(row["source_record_id"])
         observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
         event_start_at = parse_observation_datetime(row.get("event_start_at"))
         if event_start_at is not None:
@@ -157,18 +165,22 @@ def persist_market_odds(db: Session, quotes) -> tuple[int, int]:
             "source": row["source"], "snapshot_type": row.get("snapshot_type", "update"),
             "observed_at": observed_at,
         }
-        record = existing.get(row["source_record_id"])
-        if record is None:
-            record = MarketOddsSnapshot(source_record_id=row["source_record_id"], **values)
-            db.add(record)
-            existing[row["source_record_id"]] = record
-            inserted += 1
-        else:
-            for field, value in values.items():
-                setattr(record, field, value)
-            updated += 1
+        prior = history.get(base_id, [])
+        latest = max(prior, key=lambda item: as_utc(item.observed_at)) if prior else None
+        if latest is not None:
+            changed = any(getattr(latest, field) != value for field, value in values.items()
+                          if field != "observed_at")
+            if not changed:
+                latest.observed_at = max(as_utc(latest.observed_at), observed_at)
+                refreshed += 1
+                continue
+        record_id = base_id if latest is None else f"{base_id}::{int(observed_at.timestamp() * 1000000)}"
+        record = MarketOddsSnapshot(source_record_id=record_id, **values)
+        db.add(record)
+        history.setdefault(base_id, []).append(record)
+        inserted += 1
     db.commit()
-    return inserted, updated
+    return inserted, refreshed
 
 
 
