@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import MoneylineParlays from './MoneylineParlays';
 type Tier='Lean'|'Strong'|'Elite';
 type Pick={id:string,event:string,sport:string,market:string,selection:string,odds:string,tier:Tier,stake:number,status:'Pending'|'Win'|'Loss'|'Push',createdAt:string,startsAt:string};
 const stakes:Record<Tier,number>={Lean:10,Strong:20,Elite:30};
@@ -8,7 +9,7 @@ function profitOnWin(stake:number,value:string){const n=americanOdds(value);if(n
 export default function App(){
  const [bankroll,setBankroll]=useState(()=>Number(localStorage.getItem('ew-bankroll')||1000));
  const [picks,setPicks]=useState<Pick[]>(()=>JSON.parse(localStorage.getItem('ew-picks')||'[]'));
- const [tab,setTab]=useState<'Overview'|'Picks'|'Performance'>('Overview');
+ const [tab,setTab]=useState<'Overview'|'Picks'|'Performance'|'Parlays'>('Overview');
  const [form,setForm]=useState({event:'',sport:'Basketball',market:'Spread',selection:'',odds:'-110',tier:'Lean' as Tier,startsAt:''});
  const [error,setError]=useState('');
  const [clock,setClock]=useState(Date.now());
@@ -28,10 +29,11 @@ export default function App(){
  function exportPicks(){const fields=['event','sport','market','selection','odds','tier','stake','status','createdAt','startsAt'];const csv=[fields,...picks.filter(p=>p.id!=='demo').map(p=>fields.map(k=>String(p[k as keyof Pick]??'')))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='edgewise-picks.csv';a.click();URL.revokeObjectURL(url);}
  const probability=impliedProbability(form.odds),winProfit=profitOnWin(stakes[form.tier],form.odds);
  return <main className="shell"><header><div><div className="eyebrow">SPORTS ANALYTICS & TRACKING</div><h1>EDGEWISE <span>PICKS</span></h1><p className="muted">Make the pick. Record the line. Measure the results.</p></div><div className="bankroll"><label>Bankroll ($)</label><input aria-label="Bankroll" type="number" min="0" value={bankroll} onChange={e=>setBankroll(Math.max(0,Number(e.target.value)))}/></div></header>
- <nav>{(['Overview','Picks','Performance'] as const).map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav>
+ <nav>{(['Overview','Picks','Parlays','Performance'] as const).map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav>
  <section className="tiers"><div><small>LEAN</small><b>$10</b></div><div><small>STRONG</small><b>$20</b></div><div><small>ELITE</small><b>$30</b></div><p>Fixed starting stakes per pick</p></section>
  {tab==='Overview'&&<><section className="stats"><article><small>RECORDED PICKS</small><strong>{realPicks.length}</strong></article><article><small>WIN RATE</small><strong>{realSettled.length?winRate.toFixed(1)+'%':'—'}</strong></article><article><small>NET RESULT</small><strong className={net>=0?'positive':'negative'}>{realSettled.length?(net>=0?'+':'')+'$'+net.toFixed(2):'—'}</strong></article></section><section className="panel"><h2>Add a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><h2>Latest picks</h2><PickList rows={rows.slice(0,5)} settle={settle} now={clock}/></section></>}
  {tab==='Picks'&&<><section className="panel"><h2>Record a pick</h2><PickForm form={form} setForm={setForm} onSubmit={addPick} error={error} probability={probability} winProfit={winProfit}/></section><section className="panel"><div className="panelhead"><h2>Pick ledger</h2><button type="button" onClick={exportPicks}>Export CSV</button></div><PickList rows={rows} settle={settle} now={clock}/></section></>}
+ {tab==='Parlays'&&<MoneylineParlays/>}
  {tab==='Performance'&&<section className="panel"><h2>Performance</h2><div className="stats"><article><small>WINS</small><strong>{wins}</strong></article><article><small>LOSSES</small><strong>{losses}</strong></article><article><small>PUSHES</small><strong>{realSettled.filter(p=>p.status==='Push').length}</strong></article></div><p className="muted">Only picks you record are counted. Picks must be entered before the event starts. A small sample can be misleading; track results over time before judging any tier or strategy.</p><h3>By tier</h3><GroupTable rows={groupStats('tier')}/><h3>By sport</h3><GroupTable rows={groupStats('sport')}/><h3>By market</h3><GroupTable rows={groupStats('market')}/><p className="muted">ROI uses settled non-push stakes. Pushes are excluded from win-rate and ROI calculations. These are your recorded results, not a prediction of future performance.</p></section>}
  <footer>EDGEWISE v0.3.0 · Early build · No live odds or AI predictions connected yet</footer></main>
 }
