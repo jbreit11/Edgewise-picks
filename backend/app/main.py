@@ -1267,6 +1267,77 @@ def get_player_prop_baseline(
                     "note": "Team-level opponent production allowed. Not position-specific and not adjusted for pace, opponent quality, or game state.",
                 })
 
+    # Position-group defensive splits from actual opponent player game logs.
+    # Sum player production by position and game; retain player/game keys to avoid
+    # double-counting duplicate feed rows. These are descriptive, not adjusted rates.
+    opponent_position_defense = []
+    if sport.strip().lower() == "nfl" and opponent_ids:
+        position_metrics = {
+            "QB": {"passing_yards", "passing_tds", "passing_attempts", "completions", "interceptions", "rushing_yards", "rushing_tds"},
+            "RB": {"rushing_yards", "rushing_tds", "rushing_attempts", "receptions", "receiving_yards", "receiving_tds", "targets"},
+            "WR": {"receptions", "receiving_yards", "receiving_tds", "targets"},
+            "TE": {"receptions", "receiving_yards", "receiving_tds", "targets"},
+        }
+        player_rows = db.execute(
+            select(DataObservation).where(
+                DataObservation.sport == "nfl",
+                DataObservation.entity_type == "player",
+                DataObservation.source == "nflverse",
+                DataObservation.metric.in_(set().union(*position_metrics.values())),
+                DataObservation.event_key.is_not(None),
+            ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(30000)
+        ).scalars().all()
+        # (defense, position, metric, event, player) -> latest observation
+        latest_player_values = {}
+        defense_position_names = {}
+        for player_row in player_rows:
+            ctx = player_row.context or {}
+            defense_id = str(ctx.get("opponent_team_id") or "")
+            position = str(ctx.get("position") or "").upper()
+            if defense_id not in opponent_ids or position not in position_metrics:
+                continue
+            if player_row.metric not in position_metrics[position] or player_row.value_number is None:
+                continue
+            game_key = str(player_row.event_key or "")
+            if not game_key:
+                continue
+            key = (defense_id, position, player_row.metric, game_key, str(player_row.entity_id))
+            latest_player_values.setdefault(key, float(player_row.value_number))
+            defense_position_names[defense_id] = ctx.get("opponent_team") or defense_id
+        grouped_position_values = {}
+        for (defense_id, position, metric_name, game_key, player_id_key), value in latest_player_values.items():
+            grouped_position_values.setdefault((defense_id, position, metric_name, game_key), []).append(value)
+        for defense_id in sorted(opponent_ids):
+            positions = []
+            for position in ("QB", "RB", "WR", "TE"):
+                metric_games = {}
+                for (candidate_defense, candidate_position, metric_name, game_key), player_values in grouped_position_values.items():
+                    if candidate_defense == defense_id and candidate_position == position:
+                        metric_games.setdefault(metric_name, {})[game_key] = sum(player_values)
+                if not metric_games:
+                    continue
+                summaries = {}
+                for metric_name, by_game in metric_games.items():
+                    ordered_games = sorted(by_game.items(), key=lambda item: item[0], reverse=True)
+                    sample = [value for _, value in ordered_games]
+                    summaries[metric_name] = {
+                        "games": len(sample),
+                        "average_allowed": round(sum(sample) / len(sample), 2) if sample else None,
+                        "last_5_average": round(sum(sample[:5]) / len(sample[:5]), 2) if sample else None,
+                    }
+                game_counts = set().union(*(set(rows.keys()) for rows in metric_games.values()))
+                positions.append({
+                    "position": position, "games_sampled": len(game_counts),
+                    "production_allowed": summaries,
+                })
+            if positions:
+                opponent_position_defense.append({
+                    "team_id": defense_id,
+                    "team": defense_position_names.get(defense_id, defense_id),
+                    "positions": positions,
+                    "note": "Position-group totals from player game logs. Sample coverage depends on ingested players and metrics; not adjusted for pace, opponent quality, or game state.",
+                })
+
     recent_five = values[:5]
     previous_five = values[5:10]
     variance = (sum((value - (sum(values) / len(values))) ** 2 for value in values) / (len(values) - 1)) if len(values) > 1 else None
@@ -1301,6 +1372,7 @@ def get_player_prop_baseline(
         "recent_trend": trend,
         "opponent_splits": opponent_splits,
         "opponent_defense": opponent_defense,
+        "opponent_position_defense": opponent_position_defense,
         "player_availability": player_availability,
         "workload": workload,
         "game_context": [
