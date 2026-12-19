@@ -193,10 +193,15 @@ def event_weather(latitude: float, longitude: float, event_date: str, event_hour
     if days_ahead > 16:
         raise ValueError("Open-Meteo forecast is available up to 16 days ahead. Try again closer to game day.")
     endpoint = "https://api.open-meteo.com/v1/forecast" if days_ahead >= 0 else "https://archive-api.open-meteo.com/v1/archive"
+    hourly_variables = (
+        "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code"
+        if days_ahead < 0
+        else "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,weather_code"
+    )
     params = {
         "latitude": latitude,
         "longitude": longitude,
-        "hourly": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,weather_code",
+        "hourly": hourly_variables,
         "start_date": event_date,
         "end_date": event_date,
         "timezone": "auto",
