@@ -1245,10 +1245,33 @@ def test_nflverse_rejects_seasonless_player_stats():
 
 def test_ncaab_scoreboard_builds_correct_daily_route(monkeypatch):
     captured = {}
-    monkeypatch.setattr(data_sources, "_get_json", lambda url: captured.setdefault("url", url) or {})
+    def fake_json(url):
+        captured["url"] = url
+        return {}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
     result = data_sources.ncaa_basketball_data("scoreboard", "2026-12-19")
     assert captured["url"].endswith("/scoreboard/basketball-men/d1/2026/12/19/all-conf")
     assert result["sport"] == "ncaab"
+
+
+def test_ncaab_current_schedule_uses_supported_schedule_alt_route(monkeypatch):
+    captured = {}
+    def fake_json(url):
+        captured["url"] = url
+        return {}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    data_sources.ncaa_basketball_data("schedule", season=2026)
+    assert captured["url"].endswith("/schedule-alt/basketball-men/d1/2026")
+
+
+def test_ncaab_rankings_uses_ap_route(monkeypatch):
+    captured = {}
+    def fake_json(url):
+        captured["url"] = url
+        return {}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    data_sources.ncaa_basketball_data("rankings")
+    assert captured["url"].endswith("/rankings/basketball-men/d1/associated-press")
 
 
 def test_nhl_score_route_uses_official_web_host(monkeypatch):
