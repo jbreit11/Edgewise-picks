@@ -861,8 +861,11 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
         for metric, raw in metrics:
             if isinstance(raw, (dict, list, bool)):
                 continue
+            raw_text = str(raw).strip()
+            unit = "%" if raw_text.endswith("%") else ""
+            numeric_text = raw_text[:-1].strip() if unit else raw_text
             try:
-                number = float(str(raw).replace(",", ""))
+                number = float(numeric_text.replace(",", ""))
             except (TypeError, ValueError):
                 continue
             if not math.isfinite(number):
@@ -874,7 +877,7 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
                 "sport": "ncaab", "league": "NCAA Men's Division I", "event_key": "",
                 "event_start_at": None, "entity_type": entity_type, "entity_id": entity_id,
                 "entity_name": entity_name, "metric": metric_key, "value_number": number,
-                "value_text": None, "unit": "", "source": "ncaa_api",
+                "value_text": None, "unit": unit, "source": "ncaa_api",
                 "source_record_id": f"{season}:{stat_path}:{entity_id}:{metric_key}",
                 "observed_at": timestamp,
                 "context": {
