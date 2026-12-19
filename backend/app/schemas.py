@@ -14,6 +14,7 @@ class PickCreate(BaseModel):
     market: str = Field(min_length=1, max_length=120)
     selection: str = Field(min_length=1, max_length=200)
     odds_american: int
+    line_value: float | None = None
     tier: Tier
     event_start_at: datetime
 
@@ -33,6 +34,7 @@ class PickRead(BaseModel):
     market: str
     selection: str
     odds_american: int
+    line_value: float | None
     tier: str
     stake: float
     event_start_at: datetime
@@ -225,3 +227,39 @@ class StraightBacktestSummary(BaseModel):
     bookmaker_breakdown: list[BacktestGroupSummary]
     tier_stake_breakdown: list[TierStakeSummary]
     data_note: str
+
+
+class OddsSnapshotCreate(BaseModel):
+    bookmaker: str = Field(min_length=1, max_length=100)
+    source: str = Field(default="", max_length=100)
+    odds_american: int
+    line_value: float | None = None
+    snapshot_type: Literal["opening", "update", "closing"] = "update"
+    observed_at: datetime
+
+    @field_validator("odds_american")
+    @classmethod
+    def valid_snapshot_odds(cls, value: int) -> int:
+        if value == 0 or abs(value) < 100 or abs(value) > 100000:
+            raise ValueError("American odds must be at least +100 or -100.")
+        return value
+
+
+class OddsSnapshotRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    pick_id: int
+    bookmaker: str
+    source: str
+    odds_american: int
+    line_value: float | None
+    snapshot_type: str
+    observed_at: datetime
+
+
+class ClosingLineValueSummary(BaseModel):
+    pick_id: int
+    entry_odds_american: int
+    entry_implied_probability_percent: float
+    closing_snapshots: list[dict]
+    note: str
