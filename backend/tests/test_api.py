@@ -1051,3 +1051,47 @@ def test_mlb_stats_normalized_rows_can_be_imported_into_observation_store(monkey
     )
     assert saved.status_code == 200
     assert saved.json()[0]["value_number"] == 31
+
+
+
+def test_mlb_player_stats_refresh_stores_and_deduplicates_observations(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    row = sample_observation(
+        sport="baseball",
+        league="MLB",
+        entity_type="player",
+        entity_id="660271",
+        metric="home_runs",
+        value_number=31,
+        value_text=None,
+        source="mlb_stats_api",
+        source_record_id="660271:2026:hitting:season:home_runs",
+        observed_at="2026-12-19T12:00:00+00:00",
+        context={"season": "2026", "games_played": 120},
+    )
+    monkeypatch.setattr(
+        main_module,
+        "mlb_player_stats",
+        lambda person_id, season, group, stats: {
+            "checked_at": "2026-12-19T12:00:00+00:00",
+            "normalized_observations": [row],
+        },
+    )
+    headers = {"X-Import-Key": "test-secret"}
+    params = {"season": 2026, "group": "hitting"}
+    first = client.post("/api/data/mlb/player/660271/stats/refresh", params=params, headers=headers)
+    second = client.post("/api/data/mlb/player/660271/stats/refresh", params=params, headers=headers)
+    assert first.status_code == 200
+    assert first.json()["observations_inserted"] == 1
+    assert second.status_code == 200
+    assert second.json()["observations_inserted"] == 0
+    assert second.json()["observations_already_present"] == 1
+
+
+def test_mlb_player_stats_refresh_requires_import_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post(
+        "/api/data/mlb/player/660271/stats/refresh",
+        params={"season": 2026},
+    )
+    assert response.status_code == 503
