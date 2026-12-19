@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -456,6 +456,31 @@ def refresh_mlb_team_roster(
         "observations_inserted": inserted,
         "observations_already_present": skipped,
     }
+
+
+@app.get("/api/data/pro/{sport}/{resource}")
+def get_priority_sports_data(
+    sport: str = Path(pattern="^(nfl|ncaab|nhl)$"),
+    resource: str = Path(min_length=3, max_length=30),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    season: int | None = Query(default=None, ge=2001, le=2100),
+    game_id: int | None = Query(default=None, ge=1),
+    team: str | None = Query(default=None, min_length=2, max_length=3),
+    player_id: int | None = Query(default=None, ge=1),
+):
+    """Fetch priority-season data from free NFL, NCAA men's basketball and NHL sources."""
+    try:
+        if sport == "nfl":
+            result = nflverse_data(resource, season)
+        elif sport == "ncaab":
+            result = ncaa_basketball_data(resource, date_value, season)
+        else:
+            result = nhl_data(resource, date_value, game_id, team, player_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return result
 
 
 @app.get("/api/data/sportscore/{resource}")
