@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
+from .data_sources import PROVIDERS, ProviderError, scoreboard
 from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .schemas import (
     BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
@@ -69,6 +70,34 @@ def combined_american_odds(legs) -> int:
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "edgewise-api"}
+
+
+@app.get("/api/data/providers")
+def list_data_providers():
+    """List known free sources and their coverage/limitations."""
+    return {
+        "providers": PROVIDERS,
+        "note": "Free-source availability, terms, coverage and freshness can change. Verify licensing before commercial use.",
+    }
+
+
+@app.get("/api/data/scoreboard")
+def get_free_scoreboard(
+    sport: str = Query(pattern="^(baseball|basketball|soccer)$"),
+    date_value: str | None = Query(default=None, alias="date"),
+):
+    """Fetch a limited live scoreboard from a documented free provider."""
+    if date_value:
+        try:
+            date.fromisoformat(date_value)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Date must use YYYY-MM-DD format.")
+    try:
+        return scoreboard(sport, date_value)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/picks", response_model=PickRead, status_code=status.HTTP_201_CREATED)
