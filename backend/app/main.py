@@ -924,7 +924,8 @@ def compare_market_odds(
 
     markets = {}
     for row in rows:
-        key = (row.event_key, row.market_type, row.market_name, row.line_value)
+        comparison_line = abs(row.line_value) if row.market_type == "spread" and row.line_value is not None else row.line_value
+        key = (row.event_key, row.market_type, row.market_name, comparison_line)
         market = markets.setdefault(key, {
             "event_key": row.event_key, "sport": row.sport, "league": row.league,
             "event_start_at": as_utc(row.event_start_at).isoformat() if row.event_start_at else None,
