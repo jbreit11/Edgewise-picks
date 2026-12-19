@@ -3293,7 +3293,7 @@ def test_espn_ncaab_boxscore_normalizer_creates_game_scoped_player_observations(
     assert stats["ast"]["value_number"] == 5
     assert stats["min"]["value_number"] == pytest.approx(32.25)
     assert all(row["context"]["stat_scope"] == "game" for row in rows)
-    assert all(row["event_key"] == "espn:basketball:mens-college-basketball:401777001" for row in rows)
+    assert all(row["event_key"] == "espn:ncaab:mens-college-basketball:401777001" for row in rows)
     assert all(row["entity_id"] == "9001" for row in rows)
 
 
@@ -3329,7 +3329,7 @@ def test_ncaab_boxscore_refresh_fetches_only_live_or_final_events_and_persists_p
     assert calls == ["401777001"]
     assert response.json()["observations_inserted"] == 2
     saved = client.get("/api/data/observations", params={
-        "sport": "ncaab", "event_key": "espn:basketball:mens-college-basketball:401777001",
+        "sport": "ncaab", "event_key": "espn:ncaab:mens-college-basketball:401777001",
         "entity_type": "player",
     })
     assert saved.status_code == 200
