@@ -1061,6 +1061,54 @@ def get_odds_movement(
     }
 
 
+@app.get("/api/odds/quality")
+def get_odds_quality(
+    sport: str | None = None,
+    league: str | None = None,
+    freshness_seconds: int = Query(default=900, ge=60, le=86400),
+    db: Session = Depends(get_db),
+):
+    """Report bookmaker quote coverage and freshness without treating stale prices as actionable."""
+    query = select(
+        MarketOddsSnapshot.sport,
+        MarketOddsSnapshot.league,
+        MarketOddsSnapshot.market_type,
+        MarketOddsSnapshot.bookmaker,
+        func.count(MarketOddsSnapshot.id),
+        func.count(func.distinct(MarketOddsSnapshot.event_key)),
+        func.min(MarketOddsSnapshot.observed_at),
+        func.max(MarketOddsSnapshot.observed_at),
+    ).group_by(
+        MarketOddsSnapshot.sport, MarketOddsSnapshot.league,
+        MarketOddsSnapshot.market_type, MarketOddsSnapshot.bookmaker,
+    )
+    if sport:
+        query = query.where(MarketOddsSnapshot.sport == sport.strip().lower())
+    if league:
+        query = query.where(MarketOddsSnapshot.league == league.strip())
+    now = datetime.now(timezone.utc)
+    groups = []
+    for sport_name, league_name, market_type, bookmaker, quote_count, event_count, oldest, newest in db.execute(query).all():
+        age = max(0, int((now - as_utc(newest)).total_seconds()))
+        groups.append({
+            "sport": sport_name, "league": league_name, "market_type": market_type,
+            "bookmaker": bookmaker, "quotes_stored": quote_count,
+            "events_covered": event_count,
+            "oldest_quote_at": as_utc(oldest).isoformat(),
+            "newest_quote_at": as_utc(newest).isoformat(),
+            "newest_quote_age_seconds": age,
+            "freshness_limit_seconds": freshness_seconds,
+            "freshness": "fresh" if age <= freshness_seconds else "stale",
+        })
+    groups.sort(key=lambda row: (row["freshness"] != "fresh", row["sport"], row["market_type"], row["bookmaker"]))
+    return {
+        "groups": groups,
+        "groups_returned": len(groups),
+        "freshness_limit_seconds": freshness_seconds,
+        "data_note": "Freshness describes the newest stored quote in each bookmaker/market group, not every individual quote. Coverage is limited to providers and events actually ingested; a fresh timestamp does not guarantee a complete market.",
+    }
+
+
 @app.get("/api/data/quality")
 def get_data_quality(db: Session = Depends(get_db)):
     """Summarize source coverage and flag stale observations by metric family."""
