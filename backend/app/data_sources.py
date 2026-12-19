@@ -832,6 +832,56 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
             })
     return output
 
+def normalize_nhl_player_landing(payload: dict, player_id: int, observed_at: str | None = None) -> list[dict]:
+    """Flatten numeric NHL player landing stats while preserving their source path."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    first = payload.get("firstName") or {}
+    last = payload.get("lastName") or {}
+    if isinstance(first, dict):
+        first = first.get("default") or ""
+    if isinstance(last, dict):
+        last = last.get("default") or ""
+    name = str(payload.get("fullName") or payload.get("name") or f"{first} {last}".strip() or player_id)
+    team = payload.get("currentTeamAbbrev") or payload.get("teamAbbrev") or ""
+    position = payload.get("position") or ""
+    excluded = {"playerId", "id", "firstName", "lastName", "fullName", "name", "headshot",
+                "currentTeamAbbrev", "teamAbbrev", "position", "birthDate", "birthCity",
+                "birthCountry", "shootsCatches", "height", "weight", "draftDetails"}
+    rows = []
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if not path and key in excluded:
+                    continue
+                walk(child, path + [str(key)])
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                walk(child, path + [str(index)])
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            number = float(value)
+            if not math.isfinite(number):
+                return
+            metric = re.sub(r"[^a-z0-9_]+", "_", "_".join(path).lower()).strip("_")[:120]
+            if not metric:
+                return
+            rows.append({
+                "sport": "nhl", "league": "NHL", "event_key": "",
+                "event_start_at": None, "entity_type": "player",
+                "entity_id": str(player_id), "entity_name": name,
+                "metric": metric, "value_number": number, "value_text": None,
+                "unit": "", "source": "nhl_web_api",
+                "source_record_id": f"player:{player_id}:{metric}",
+                "observed_at": timestamp,
+                "context": {"team": team, "position": position, "stats_path": ".".join(path)},
+            })
+
+    for section in ("featuredStats", "stats", "seasonTotals"):
+        if section in payload:
+            walk(payload[section], [section])
+    return rows
+
+
 def normalize_nhl_leaders(payload: dict, resource: str, observed_at: str | None = None) -> list[dict]:
     """Normalize NHL skater or goalie leader tables into player-stat observations."""
     if resource not in {"skater_leaders", "goalie_leaders"}:
