@@ -202,3 +202,14 @@ These routes provide source access and initial normalized storage, not finished 
 - ESPN endpoints used here are public but undocumented. A league catalog entry does not guarantee that ESPN covers the league on the requested date or publishes odds for it. Data rights and commercial reuse must be reviewed before monetization. The league catalog is an expansion path, not a claim of complete global coverage.
 - Football-Data.co.uk has extensive historical European and worldwide soccer results/odds data, including lower divisions, but its published terms currently restrict its free files to private individual use and prohibit commercial use and automated bot/AI data use. Edgewise must not ingest or train on those files for this app unless explicit permission or a suitable license is obtained.
 - International hockey remains thinner than international soccer: the current no-key ESPN targets include AHL, PWHL and NCAA men's hockey, while broad European league coverage (such as SHL, Liiga, DEL and KHL) still needs a reliable, permitted source. Do not assume those leagues are available just because the app supports a sport category.
+
+
+## SportAPI: global soccer, basketball and hockey
+
+- SportAPI is now an additional server-side provider for soccer, basketball and hockey. Its published free tier is 1,000 requests/day and 7,000/month; it requires an API key and has no bookmaker odds.
+- Create a free SportAPI account and keep the key private. When the backend is hosted, set `SPORTAPI_API_KEY` in the backend's secret/environment settings. Never place it in React, GitHub source, or a public URL. No purchase is required for the free tier.
+- `GET /api/data/sportapi/{sport}/leagues` fetches the live league catalog. Sport values: soccer, basketball, hockey.
+- `GET /api/data/sportapi/{sport}/scoreboard?date=YYYY-MM-DD&tz=America/Chicago&league={optional_slug}` fetches a date scoreboard. Leave the league filter empty to request all leagues returned for that sport/date.
+- `POST /api/data/sportapi/{sport}/scoreboard/refresh` imports normalized event status and team scores to the shared observation store. It requires `X-Import-Key`.
+- Current SportAPI documentation describes broad soccer coverage (147 leagues/cups), basketball including NCAA, EuroLeague, EuroCup and NBL, and hockey including NHL, SHL, Liiga, SDHL, PWHL, NCAA and Olympic competitions. Data depth varies; some competitions provide scores only. The provider does not supply sportsbook odds.
+- The scheduled refresh workflow now requests soccer, basketball and hockey scoreboards twice daily through the hosted backend. It still requires `EDGEWISE_API_URL`, `HISTORICAL_IMPORT_KEY` in GitHub Actions and `SPORTAPI_API_KEY` on the backend host. If any are missing, live collection will not occur.
