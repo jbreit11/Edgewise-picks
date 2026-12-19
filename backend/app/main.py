@@ -1299,6 +1299,7 @@ def get_player_prop_baseline(
     line: float | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     as_of: datetime | None = Query(default=None, description="Optional timezone-aware cutoff for a point-in-time historical view."),
+    opponent_team_id: str | None = Query(default=None, min_length=1, max_length=80, description="Optional upcoming NFL opponent team ID for matchup research."),
     db: Session = Depends(get_db),
 ):
     """Summarize observed game logs; optional as_of creates a conservative point-in-time view."""
@@ -1486,6 +1487,9 @@ def get_player_prop_baseline(
             str((row.context or {}).get("opponent_team_id"))
             for row in games if (row.context or {}).get("opponent_team_id")
         }
+        requested_opponent_id = opponent_team_id.strip() if opponent_team_id else None
+        if requested_opponent_id:
+            opponent_ids.add(requested_opponent_id)
         allowed_metrics = {
             "passing_yards", "passing_tds", "passing_attempts", "completions",
             "rushing_yards", "rushing_tds", "rushing_attempts",
@@ -1736,6 +1740,10 @@ def get_player_prop_baseline(
         "opponent_splits": opponent_splits,
         "opponent_defense": opponent_defense,
         "opponent_position_defense": opponent_position_defense,
+        "requested_opponent_team_id": opponent_team_id.strip() if opponent_team_id else None,
+        "requested_opponent_matchup_found": bool(
+            opponent_team_id and any(item["team_id"] == opponent_team_id.strip() for item in opponent_position_defense)
+        ),
         "player_availability": player_availability,
         "workload": workload,
         "game_context": [
