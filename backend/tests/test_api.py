@@ -1497,3 +1497,57 @@ def test_elo_rating_engine_updates_from_final_scores_only():
     ratings = {team["team_id"]: team["elo"] for team in result["teams"]}
     assert ratings["A"] > ratings["B"]
     assert ratings["A"] > ratings["C"]
+
+
+def test_matchup_analysis_compares_elo_to_no_vig_prices_only_with_history():
+    from app.models import DataObservation
+    db = TestingSessionLocal()
+    base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    for index in range(6):
+        event = f"ncaab:test-{index}"
+        start = base + timedelta(days=index)
+        db.add_all([
+            DataObservation(
+                sport="ncaab", league="NCAA", event_key=event,
+                event_start_at=start, entity_type="event", entity_id=str(index),
+                entity_name="Team A vs Team B", metric="game_status",
+                value_text="Final", source="test", source_record_id=f"{event}:status",
+                observed_at=start, context={},
+            ),
+            DataObservation(
+                sport="ncaab", league="NCAA", event_key=event,
+                event_start_at=start, entity_type="team", entity_id="A",
+                entity_name="Team A", metric="home_score", value_number=78 + index,
+                unit="points", source="test", source_record_id=f"{event}:home",
+                observed_at=start, context={},
+            ),
+            DataObservation(
+                sport="ncaab", league="NCAA", event_key=event,
+                event_start_at=start, entity_type="team", entity_id="B",
+                entity_name="Team B", metric="away_score", value_number=60 + index,
+                unit="points", source="test", source_record_id=f"{event}:away",
+                observed_at=start, context={},
+            ),
+        ])
+    db.commit()
+    db.close()
+    response = client.get("/api/analysis/matchup", params={
+        "sport": "ncaab", "home_team_id": "A", "away_team_id": "B",
+        "home_odds_american": -110, "away_odds_american": -110,
+    })
+    assert response.status_code == 200
+    result = response.json()
+    assert result["eligible_for_pick_ranking"] is True
+    assert result["market"]["overround_percent"] > 0
+    assert result["home_team"]["model_win_probability_percent"] > 50
+    assert result["estimated_edge_percentage_points"] is not None
+
+
+def test_matchup_analysis_will_not_rank_with_insufficient_history():
+    response = client.get("/api/analysis/matchup", params={
+        "sport": "nhl", "home_team_id": "CHI", "away_team_id": "MIN",
+        "home_odds_american": -115, "away_odds_american": -105,
+    })
+    assert response.status_code == 200
+    assert response.json()["eligible_for_pick_ranking"] is False
+    assert response.json()["status"] == "insufficient_history_or_market_prices"
