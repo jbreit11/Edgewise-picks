@@ -51,60 +51,76 @@ def parse_observation_datetime(value):
     raise ValueError("Observation timestamps must be ISO-formatted datetimes.")
 
 
-def existing_observation_keys(db: Session, observations) -> set:
-    """Fetch only potentially duplicate source records, not the full observation table."""
-    def value(row, field):
-        return getattr(row, field) if hasattr(row, field) else row.get(field)
+def persist_observations(db: Session, observations, batch_size: int = 400) -> tuple[int, int]:
+    """Upsert latest source observations in bounded batches to prevent table and query blowups.
 
-    record_ids = {str(value(row, "source_record_id")).strip() for row in observations}
-    sources = {str(value(row, "source")).strip().lower() for row in observations}
-    if not record_ids or not sources:
-        return set()
-    stored = db.execute(select(
-        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
-        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
-        DataObservation.observed_at,
-    ).where(
-        DataObservation.source_record_id.in_(record_ids),
-        DataObservation.source.in_(sources),
-    )).all()
-    return {(*row[:-1], as_utc(row[-1])) for row in stored}
-
-
-def persist_observations(db: Session, observations) -> tuple[int, int]:
-    """Persist normalized provider rows with consistent UTC timestamps and deduplication."""
+    A stable source_record_id represents the latest known value for that metric. If the
+    provider changes the value, the row is updated; unchanged refreshes only advance its
+    observed_at timestamp. Historical game outcomes remain in their dedicated backtest
+    tables rather than creating millions of duplicate live-stat snapshots.
+    """
     rows = [row.model_dump() if hasattr(row, "model_dump") else dict(row) for row in observations]
-    existing = existing_observation_keys(db, rows)
-    seen = set(existing)
-    records = []
-    skipped = 0
-    for row in rows:
-        observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
-        event_start_at = parse_observation_datetime(row.get("event_start_at"))
-        if event_start_at is not None:
-            event_start_at = as_utc(event_start_at)
-        key = (
-            row["sport"].strip().lower(), row["entity_type"], row["entity_id"].strip(),
-            row["metric"].strip().lower(), row["source"].strip().lower(),
-            row["source_record_id"].strip(), observed_at,
-        )
-        if key in seen:
-            skipped += 1
-            continue
-        seen.add(key)
-        records.append(DataObservation(
-            sport=key[0], league=(row.get("league") or "").strip(),
-            event_key=(row.get("event_key") or "").strip(),
-            event_start_at=event_start_at, entity_type=key[1],
-            entity_id=key[2], entity_name=(row.get("entity_name") or "").strip(),
-            metric=key[3], value_number=row.get("value_number"),
-            value_text=row.get("value_text"), unit=(row.get("unit") or "").strip(),
-            source=key[4], source_record_id=key[5], observed_at=observed_at,
-            context=row.get("context") or {},
-        ))
-    db.add_all(records)
-    db.commit()
-    return len(records), skipped
+    inserted = 0
+    refreshed_or_updated = 0
+    for offset in range(0, len(rows), batch_size):
+        batch = rows[offset:offset + batch_size]
+        record_ids = {str(row["source_record_id"]).strip() for row in batch}
+        sources = {str(row["source"]).strip().lower() for row in batch}
+        stored = db.execute(
+            select(DataObservation)
+            .where(
+                DataObservation.source_record_id.in_(record_ids),
+                DataObservation.source.in_(sources),
+            )
+            .order_by(DataObservation.observed_at.desc())
+        ).scalars().all()
+        latest = {}
+        for record in stored:
+            key = (
+                record.sport, record.entity_type, record.entity_id,
+                record.metric, record.source, record.source_record_id,
+            )
+            latest.setdefault(key, record)
+        new_records = []
+        for row in batch:
+            observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
+            event_start_at = parse_observation_datetime(row.get("event_start_at"))
+            if event_start_at is not None:
+                event_start_at = as_utc(event_start_at)
+            key = (
+                row["sport"].strip().lower(), row["entity_type"], row["entity_id"].strip(),
+                row["metric"].strip().lower(), row["source"].strip().lower(),
+                row["source_record_id"].strip(),
+            )
+            existing = latest.get(key)
+            values = {
+                "league": (row.get("league") or "").strip(),
+                "event_key": (row.get("event_key") or "").strip(),
+                "event_start_at": event_start_at,
+                "entity_name": (row.get("entity_name") or "").strip(),
+                "value_number": row.get("value_number"),
+                "value_text": row.get("value_text"),
+                "unit": (row.get("unit") or "").strip(),
+                "observed_at": observed_at,
+                "context": row.get("context") or {},
+            }
+            if existing is not None:
+                for field, value in values.items():
+                    setattr(existing, field, value)
+                refreshed_or_updated += 1
+                continue
+            record = DataObservation(
+                sport=key[0], entity_type=key[1], entity_id=key[2],
+                metric=key[3], source=key[4], source_record_id=key[5],
+                **values,
+            )
+            new_records.append(record)
+            latest[key] = record
+            inserted += 1
+        if new_records:
+            db.add_all(new_records)
+        db.commit()
+    return inserted, refreshed_or_updated
 
 
 
@@ -220,7 +236,7 @@ def import_data_observations(
         raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
 
     inserted, skipped = persist_observations(db, payload.observations)
-    return {"imported": inserted, "skipped_duplicates": skipped}
+    return {"imported": inserted, "skipped_duplicates": skipped, "existing_records_refreshed_or_updated": skipped}
 
 
 FRESHNESS_POLICY_SECONDS = {
@@ -522,6 +538,7 @@ def refresh_mlb_scoreboard(
         "observations_received": len(observations),
         "observations_inserted": inserted,
         "observations_already_present": skipped,
+        "observations_updated_or_refreshed": skipped,
         "fetched_at": result["checked_at"],
     }
 
