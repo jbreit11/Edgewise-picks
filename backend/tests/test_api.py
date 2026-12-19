@@ -1218,3 +1218,73 @@ def test_mlb_scoreboard_refresh_rejects_missing_secret(monkeypatch):
     monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
     response = client.post("/api/data/mlb/scoreboard/refresh", params={"date": "2026-07-04"})
     assert response.status_code == 503
+
+
+def test_nflverse_registry_covers_in_season_data():
+    providers = {item["id"]: item for item in data_sources.PROVIDERS}
+    assert {"nfl"} <= set(providers["nflverse"]["sports"])
+    assert {"injury_reports", "depth_charts", "weekly_player_stats"} <= set(providers["nflverse"]["data"])
+
+
+def test_nflverse_data_uses_free_release_csv(monkeypatch):
+    captured = {}
+    def fake_rows(url):
+        captured["url"] = url
+        return [{"season": "2026", "week": "16", "home_team": "GB"}]
+    monkeypatch.setattr(data_sources, "_get_csv_rows", fake_rows)
+    result = data_sources.nflverse_data("injuries", 2026)
+    assert result["row_count"] == 1
+    assert "injuries_2026.csv" in captured["url"]
+    assert result["provider"] == "nflverse"
+
+
+def test_nflverse_rejects_seasonless_player_stats():
+    with pytest.raises(ValueError):
+        data_sources.nflverse_data("player_stats")
+
+
+def test_ncaab_scoreboard_builds_correct_daily_route(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(data_sources, "_get_json", lambda url: captured.setdefault("url", url) or {})
+    result = data_sources.ncaa_basketball_data("scoreboard", "2026-12-19")
+    assert captured["url"].endswith("/scoreboard/basketball-men/d1/2026/12/19/all-conf")
+    assert result["sport"] == "ncaab"
+
+
+def test_nhl_score_route_uses_official_web_host(monkeypatch):
+    captured = {}
+    def fake_json(url):
+        captured["url"] = url
+        return {"games": []}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    result = data_sources.nhl_data("score", "2026-12-19")
+    assert captured["url"] == "https://api-web.nhle.com/v1/score/2026-12-19"
+    assert result["sport"] == "nhl"
+
+
+def test_priority_sports_routes_validate_resource_and_return_provider(monkeypatch):
+    monkeypatch.setattr(main_module, "nflverse_data", lambda resource, season: {
+        "provider": "nflverse", "sport": "nfl", "resource": resource, "data": []
+    })
+    nfl = client.get("/api/data/pro/nfl/injuries", params={"season": 2026})
+    assert nfl.status_code == 200
+    assert nfl.json()["sport"] == "nfl"
+
+    monkeypatch.setattr(main_module, "ncaa_basketball_data", lambda resource, date_value, season: {
+        "provider": "ncaa_api", "sport": "ncaab", "resource": resource, "data": {}
+    })
+    ncaab = client.get("/api/data/pro/ncaab/scoreboard", params={"date": "2026-12-19"})
+    assert ncaab.status_code == 200
+    assert ncaab.json()["sport"] == "ncaab"
+
+    monkeypatch.setattr(main_module, "nhl_data", lambda resource, date_value, game_id, team, player_id: {
+        "provider": "nhl_web_api", "sport": "nhl", "resource": resource, "data": {}
+    })
+    nhl = client.get("/api/data/pro/nhl/score", params={"date": "2026-12-19"})
+    assert nhl.status_code == 200
+    assert nhl.json()["sport"] == "nhl"
+
+
+def test_priority_sports_route_rejects_unknown_sport():
+    response = client.get("/api/data/pro/mlb/score")
+    assert response.status_code == 422
