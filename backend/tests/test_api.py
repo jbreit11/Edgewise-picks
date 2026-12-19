@@ -1402,3 +1402,25 @@ def test_priority_refresh_requires_import_secret(monkeypatch):
     monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
     response = client.post("/api/data/pro/nhl/score/refresh", params={"date": "2026-12-19"})
     assert response.status_code == 503
+
+
+def test_ncaab_game_boxscore_uses_game_id_route(monkeypatch):
+    captured = {}
+    def fake_json(url):
+        captured["url"] = url
+        return {"boxscore": {}}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    data_sources.ncaa_basketball_data("boxscore", game_id=6459218)
+    assert captured["url"].endswith("/game/6459218/boxscore")
+
+
+def test_ncaab_stats_requires_valid_category_path(monkeypatch):
+    captured = {}
+    def fake_json(url):
+        captured["url"] = url
+        return {}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    data_sources.ncaa_basketball_data("stats", season=2026, stat_path="individual/20")
+    assert captured["url"].endswith("/stats/basketball-men/d1/2026/individual/20")
+    with pytest.raises(ValueError):
+        data_sources.ncaa_basketball_data("stats", stat_path="../invalid")
