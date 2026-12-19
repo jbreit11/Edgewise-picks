@@ -110,7 +110,7 @@ def create_moneyline_parlay(payload: MoneylineParlayCreate, db: Session = Depend
         category=payload.category,
         stake=payload.stake,
         combined_odds_american=combined_american_odds(payload.legs),
-        event_start_at=min(payload.legs, key=lambda leg: as_utc(leg.event_start_at)).event_start_at,
+        event_start_at=max(payload.legs, key=lambda leg: as_utc(leg.event_start_at)).event_start_at,
         legs=[
             MoneylineParlayLeg(
                 event=leg.event.strip(),
@@ -154,7 +154,7 @@ def settle_moneyline_parlay(
     if parlay.result != "pending":
         raise HTTPException(status_code=409, detail="This parlay has already been settled.")
     if as_utc(parlay.event_start_at) > datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="A parlay cannot be settled before its first event starts.")
+        raise HTTPException(status_code=400, detail="Wait until every parlay event has started before entering a result.")
     parlay.result = payload.result
     parlay.settled_at = datetime.now(timezone.utc)
     db.commit()
