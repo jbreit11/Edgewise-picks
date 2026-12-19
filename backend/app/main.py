@@ -6,7 +6,7 @@ import time
 import os
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
 from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_leaders, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
