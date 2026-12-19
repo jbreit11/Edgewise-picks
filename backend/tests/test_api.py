@@ -240,6 +240,23 @@ def test_parlay_category_rejects_wrong_leg_count_and_wrong_odds_type():
     assert client.post("/api/parlays/moneyline", json=wrong_type).status_code == 422
 
 
+def test_moneyline_parlay_rejects_timezone_naive_event_time():
+    payload = {
+        "category": "favorites",
+        "stake": 10,
+        "legs": [{
+            "event": "Green Bay Packers vs Chicago Bears",
+            "sport": "nfl",
+            "selection": "Green Bay Packers",
+            "odds_american": -150,
+            "event_start_at": "2027-01-01T12:00:00",
+        }],
+    }
+    response = client.post("/api/parlays/moneyline", json=payload)
+    assert response.status_code == 422
+    assert "timezone offset" in response.json()["detail"][0]["msg"]
+
+
 def test_moneyline_parlay_rejects_two_correlated_legs_from_same_event():
     payload = {
         "category": "favorites",
