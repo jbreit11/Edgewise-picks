@@ -374,13 +374,42 @@ def backtest_straight_bets(
     losses = sum(row.result == "loss" for row in rows)
     pushes = sum(row.result == "push" for row in rows)
     decided = wins + losses
-    total_staked = (wins + losses) * stake
+    total_staked = decided * stake
     net_profit = 0.0
+    odds_bands = [
+        ("-5000 to -301", lambda odds: odds <= -301),
+        ("-300 to -201", lambda odds: -300 <= odds <= -201),
+        ("-200 to -151", lambda odds: -200 <= odds <= -151),
+        ("-150 to -101", lambda odds: -150 <= odds <= -101),
+        ("+100 to +149", lambda odds: 100 <= odds <= 149),
+        ("+150 to +199", lambda odds: 150 <= odds <= 199),
+        ("+200 to +299", lambda odds: 200 <= odds <= 299),
+        ("+300 and longer", lambda odds: odds >= 300),
+    ]
+    odds_band_breakdown = []
     for row in rows:
         if row.result == "win":
             net_profit += stake * (row.odds_american / 100 if row.odds_american > 0 else 100 / abs(row.odds_american))
         elif row.result == "loss":
             net_profit -= stake
+    for label, matches in odds_bands:
+        band_rows = [row for row in rows if matches(row.odds_american)]
+        band_wins = sum(row.result == "win" for row in band_rows)
+        band_losses = sum(row.result == "loss" for row in band_rows)
+        band_pushes = sum(row.result == "push" for row in band_rows)
+        band_decided = band_wins + band_losses
+        band_profit = sum(
+            stake * (row.odds_american / 100 if row.odds_american > 0 else 100 / abs(row.odds_american))
+            if row.result == "win" else (-stake if row.result == "loss" else 0)
+            for row in band_rows
+        )
+        odds_band_breakdown.append({
+            "odds_band": label, "bets_tested": len(band_rows),
+            "wins": band_wins, "losses": band_losses, "pushes": band_pushes,
+            "win_rate_percent": round(band_wins / band_decided * 100, 2) if band_decided else 0.0,
+            "net_profit": round(band_profit, 2),
+            "roi_percent": round(band_profit / (band_decided * stake) * 100, 2) if band_decided else 0.0,
+        })
     return {
         "market_type": market_type, "sport": sport, "league": league,
         "bookmaker": bookmaker, "market_name": market_name,
@@ -389,5 +418,6 @@ def backtest_straight_bets(
         "win_rate_percent": round(wins / decided * 100, 2) if decided else 0.0,
         "total_staked": round(total_staked, 2), "net_profit": round(net_profit, 2),
         "roi_percent": round(net_profit / total_staked * 100, 2) if total_staked else 0.0,
+        "odds_band_breakdown": odds_band_breakdown,
         "data_note": "Historical closing-line straight bets only. Both sides are imported as separate selections; spreads, totals, moneylines and player props are analyzed independently. Results depend on imported data coverage and are not a prediction of future performance.",
     }
