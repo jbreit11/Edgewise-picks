@@ -1686,6 +1686,34 @@ def get_player_prop_baseline(
             "direction": "up" if recent_average > previous_average else "down" if recent_average < previous_average else "flat",
             "comparison_games": len(recent_five) + len(previous_five),
         }
+    recency_weighted_baseline = None
+    if line is not None and len(values) >= 8:
+        # Newest game receives weight 1.0; older games decay gradually.
+        # This is a transparent descriptive baseline, not a calibrated forecast.
+        weights = [0.85 ** index for index in range(len(values))]
+        total_weight = sum(weights)
+        weighted_average = sum(value * weight for value, weight in zip(values, weights)) / total_weight
+        weighted_over = sum(weight for value, weight in zip(values, weights) if value > line) / total_weight
+        weighted_under = sum(weight for value, weight in zip(values, weights) if value < line) / total_weight
+        weighted_push = sum(weight for value, weight in zip(values, weights) if value == line) / total_weight
+        weighted_variance = sum(
+            weight * (value - weighted_average) ** 2
+            for value, weight in zip(values, weights)
+        ) / total_weight
+        recency_weighted_baseline = {
+            "games_sampled": len(values),
+            "estimated_value": round(weighted_average, 3),
+            "historical_weighted_over_rate_pct": round(weighted_over * 100, 1),
+            "historical_weighted_under_rate_pct": round(weighted_under * 100, 1),
+            "historical_weighted_push_rate_pct": round(weighted_push * 100, 1),
+            "unweighted_average": round(sum(values) / len(values), 3),
+            "last_5_average": round(sum(values[:5]) / min(len(values), 5), 3),
+            "weighted_standard_deviation": round(math.sqrt(weighted_variance), 3),
+            "recency_decay": 0.85,
+            "minimum_sample_gate": 8,
+            "note": "Recency-weighted historical baseline only. Rates are weighted sample frequencies, not calibrated future probabilities; no opponent, workload, injury, pace, or market adjustment is applied.",
+        }
+
     return {
         "player_id": player_id, "sport": sport.strip().lower(), "metric": metric.strip().lower(),
         "line": line, "games_available": len(values),
@@ -1704,6 +1732,7 @@ def get_player_prop_baseline(
             "note": "Variation and streak describe this sample only; they do not imply future performance."
         },
         "recent_trend": trend,
+        "recency_weighted_baseline": recency_weighted_baseline,
         "opponent_splits": opponent_splits,
         "opponent_defense": opponent_defense,
         "opponent_position_defense": opponent_position_defense,
