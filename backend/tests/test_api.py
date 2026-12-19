@@ -530,6 +530,32 @@ def test_straight_backtest_returns_comparison_breakdowns(monkeypatch):
 
 
 
+
+
+def test_straight_backtest_distinguishes_quote_count_from_unique_events(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"shared-game","sport":"Basketball","league":"NBA","event_start_at":"2024-06-02T18:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Home","odds_american":-110,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"shared-game","sport":"Basketball","league":"NBA","event_start_at":"2024-06-02T18:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Home","odds_american":-105,"result":"win","bookmaker":"Book B","is_closing_line":True},
+        {"event_key":"other-game","sport":"Basketball","league":"NBA","event_start_at":"2024-06-02T19:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Away","odds_american":-110,"result":"loss","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post(
+        "/api/backtest/markets/import",
+        json={"outcomes": rows},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert imported.status_code == 201
+    response = client.get(
+        "/api/backtest/straight-bets",
+        params={"start_date": "2024-06-02", "end_date": "2024-06-02"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["bets_tested"] == 3
+    assert data["unique_events_tested"] == 2
+    assert "not independent observations" in data["data_note"]
+    assert "quote-level" in data["data_note"]
+
 def test_straight_backtest_reports_fixed_tier_stake_results(monkeypatch):
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
     rows = [
