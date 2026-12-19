@@ -971,3 +971,35 @@ def test_mlb_roster_adapter_and_validation(monkeypatch):
     assert "rosterType=active" in captured["url"]
     with pytest.raises(ValueError, match="Roster type"):
         data_sources.mlb_team_roster(147, 2026, "injuredList")
+
+
+
+def test_mlb_stats_normalizer_outputs_import_ready_player_observations():
+    payload = {
+        "stats": [{
+            "group": {"displayName": "hitting"},
+            "splits": [{
+                "season": "2026",
+                "stat": {
+                    "gamesPlayed": 120,
+                    "homeRuns": 31,
+                    "strikeOuts": 88,
+                    "avg": ".287",
+                    "ops": ".901",
+                    "playerName": "Example Player",
+                },
+            }],
+        }],
+    }
+    rows = data_sources.normalize_mlb_player_stats(
+        payload, 660271, 2026, "hitting", "season",
+        observed_at="2026-12-19T12:00:00+00:00",
+    )
+    by_metric = {row["metric"]: row for row in rows}
+    assert by_metric["home_runs"]["value_number"] == 31
+    assert by_metric["avg"]["value_number"] == 0.287
+    assert by_metric["ops"]["value_number"] == 0.901
+    assert "playerName" not in by_metric
+    assert by_metric["home_runs"]["entity_type"] == "player"
+    assert by_metric["home_runs"]["source"] == "mlb_stats_api"
+    assert by_metric["home_runs"]["context"]["games_played"] == 120
