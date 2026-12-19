@@ -1405,6 +1405,74 @@ def get_player_prop_baseline(
     }
 
 
+@app.get("/api/data/players/{player_id}/fantasy-baseline")
+def get_nfl_fantasy_baseline(
+    player_id: str = Path(min_length=1, max_length=120),
+    scoring: str = Query(default="ppr", pattern="^(standard|half_ppr|ppr)$"),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Calculate historical NFL fantasy points from observed game-level box-score stats."""
+    if scoring not in {"standard", "half_ppr", "ppr"}:
+        raise HTTPException(status_code=422, detail="Unsupported NFL fantasy scoring format.")
+    rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.sport == "nfl",
+            DataObservation.entity_type == "player",
+            DataObservation.entity_id == player_id,
+            DataObservation.source == "nflverse",
+            DataObservation.event_key.is_not(None),
+        ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(5000)
+    ).scalars().all()
+    scoring_weights = {
+        "passing_yards": 0.04, "passing_tds": 4.0, "interceptions": -2.0,
+        "rushing_yards": 0.1, "rushing_tds": 6.0,
+        "receiving_yards": 0.1, "receiving_tds": 6.0,
+        "fumbles_lost": -2.0, "two_point_conversions": 2.0,
+    }
+    if scoring in {"half_ppr", "ppr"}:
+        scoring_weights["receptions"] = 0.5 if scoring == "half_ppr" else 1.0
+    by_game = {}
+    for row in rows:
+        ctx = row.context or {}
+        if ctx.get("stat_scope") != "game" or row.value_number is None or row.metric not in scoring_weights:
+            continue
+        game = by_game.setdefault(row.event_key, {
+            "event_key": row.event_key, "stats": {}, "game_date": ctx.get("game_date") or ctx.get("game_date_utc"),
+            "opponent": ctx.get("opponent_team"), "home_away": ctx.get("home_away"),
+        })
+        game["stats"].setdefault(row.metric, float(row.value_number))
+    completed = []
+    for game in by_game.values():
+        if not game["stats"]:
+            continue
+        points = sum(game["stats"].get(metric, 0.0) * weight for metric, weight in scoring_weights.items())
+        completed.append({
+            "event_key": game["event_key"], "fantasy_points": round(points, 2),
+            "game_date": game["game_date"], "opponent": game["opponent"],
+            "home_away": game["home_away"], "stat_metrics_present": sorted(game["stats"]),
+        })
+    completed.sort(key=lambda game: game["game_date"] or game["event_key"], reverse=True)
+    completed = completed[:limit]
+    values = [game["fantasy_points"] for game in completed]
+    def fantasy_summary(sample):
+        if not sample:
+            return {"games": 0, "average": None, "median": None, "minimum": None, "maximum": None}
+        ordered = sorted(sample)
+        middle = len(ordered) // 2
+        median = ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+        return {"games": len(sample), "average": round(sum(sample) / len(sample), 2),
+                "median": round(median, 2), "minimum": round(min(sample), 2), "maximum": round(max(sample), 2)}
+    return {
+        "player_id": player_id, "sport": "nfl", "scoring": scoring,
+        "games_available": len(completed), "last_5": fantasy_summary(values[:5]),
+        "last_10": fantasy_summary(values[:10]), "all_returned_games": fantasy_summary(values),
+        "game_logs": completed,
+        "scoring_rules": scoring_weights,
+        "data_note": "Historical fantasy points calculated from available nflverse game-level box-score metrics. Missing stats are not assumed to be zero; incomplete game rows can understate points. These are not forward projections, DFS salaries, ownership estimates, or lineup-optimized values.",
+    }
+
+
 @app.get("/api/data/providers")
 def list_data_providers():
     """List known free sources and their coverage/limitations."""
