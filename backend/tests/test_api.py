@@ -3179,7 +3179,8 @@ def test_nhl_bulk_boxscore_refresh_only_fetches_live_or_final_games(monkeypatch)
     ).first()
     assert aliased is not None
     assert aliased.context["stat_scope"] == "game"
-    assert aliased.context["opponent_team"] == "GB"
+    assert aliased.context["home_away"] == "away"
+    assert aliased.context["opponent_team"] == "Chicago"
     assert aliased.context["opponent_team_id"] == "GB"
     assert aliased.context["home_away"] == "away"
     db.close()
