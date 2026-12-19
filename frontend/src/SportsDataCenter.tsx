@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 type League = { sport: 'football' | 'basketball' | 'hockey' | 'baseball' | 'soccer'; code: string; label: string; group: string };
+type DataSource = 'espn' | 'sportapi';
 type Game = {
   id: string; name: string; date?: string;
   home: { name: string; abbreviation: string; score?: string };
@@ -81,7 +82,29 @@ function extractGames(payload: any): Game[] {
   }).filter((game: Game) => game.id && (game.home.name !== 'Unknown' || game.away.name !== 'Unknown'));
 }
 
+function extractSportApiGames(payload: any): Game[] {
+  const events = Array.isArray(payload?.data?.data) ? payload.data.data : [];
+  return events.map((event: any) => {
+    const teamInfo = (entry: any) => ({
+      name: entry?.name || 'Unknown',
+      abbreviation: entry?.abbreviation || '',
+      score: entry?.score == null ? undefined : String(entry.score),
+    });
+    const home = teamInfo(event.home || event.home_team);
+    const away = teamInfo(event.away || event.away_team);
+    return {
+      id: String(event.id || ''),
+      name: event.name || away.name + ' at ' + home.name,
+      date: event.start || event.kickoff || event.date,
+      home, away, status: String(event.status || event.state || 'Scheduled'),
+    };
+  }).filter((game: Game) => game.id && (game.home.name !== 'Unknown' || game.away.name !== 'Unknown'));
+}
+
 export default function SportsDataCenter() {
+  const [source, setSource] = useState<DataSource>('espn');
+  const [sportApiSport, setSportApiSport] = useState<'soccer'|'basketball'|'hockey'>('soccer');
+  const [sportApiLeague, setSportApiLeague] = useState('');
   const [leagueKey, setLeagueKey] = useState('football:nfl');
   const league = useMemo(() => LEAGUES.find(item => `${item.sport}:${item.code}` === leagueKey) || LEAGUES[0], [leagueKey]);
   const [date, setDate] = useState(localDate);
@@ -96,17 +119,22 @@ export default function SportsDataCenter() {
     if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
     setLoading(true); setError(''); setMessage(''); setQuotes({});
     try {
-      const response = await fetch(`${API_BASE}/api/data/espn/${league.sport}/${league.code}/scoreboard?date=${encodeURIComponent(date)}`);
-      if (!response.ok) throw new Error(`Scoreboard request failed (${response.status}). This league may not be covered by ESPN's public feed.`);
-      const found = extractGames(await response.json());
+      const url = source === 'espn'
+        ? API_BASE + '/api/data/espn/' + league.sport + '/' + league.code + '/scoreboard?date=' + encodeURIComponent(date)
+        : API_BASE + '/api/data/sportapi/' + sportApiSport + '/scoreboard?date=' + encodeURIComponent(date) + '&tz=America%2FChicago' + (sportApiLeague.trim() ? '&league=' + encodeURIComponent(sportApiLeague.trim()) : '');
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Scoreboard request failed (${response.status}). Provider coverage or API-key setup may be the issue.`);
+      const payload = await response.json();
+      const found = source === 'espn' ? extractGames(payload) : extractSportApiGames(payload);
       setGames(found);
-      setMessage(found.length ? `Loaded ${found.length} games for ${league.label}.` : `No games returned for ${league.label} on this date.`);
+      setMessage(found.length ? `Loaded ${found.length} games from ${source === 'espn' ? league.label : 'SportAPI ' + sportApiSport}.` : 'No games returned for this source and date.');
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not load the scoreboard.'); }
     finally { setLoading(false); }
   }
 
   async function loadOdds(game: Game) {
     if (!API_BASE) return;
+    if (source === 'sportapi') { setMessage('SportAPI provides scores and statistics, not bookmaker odds. Use ESPN where odds are available.'); return; }
     setLoadingOdds(game.id); setError('');
     try {
       const params = new URLSearchParams({home_team: game.home.abbreviation || game.home.name, away_team: game.away.abbreviation || game.away.name});
