@@ -3384,4 +3384,8 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
     assert data["last_5"]["hit_rate_over"] == 40.0
     assert data["last_5"]["hit_rate_under"] == 40.0
     assert data["last_5"]["push_rate"] == 20.0
+    assert data["consistency"]["sample_games"] == 5
+    assert data["consistency"]["sample_standard_deviation"] is not None
+    assert data["consistency"]["current_over_streak"] == 0
+    assert data["recent_trend"] is None
     assert "not predictive probabilities" in data["data_note"]
