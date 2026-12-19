@@ -99,8 +99,12 @@ const LEAGUES: League[] = [
 ];
 
 function availablePropMetrics(player: PlayerProfile): string[] {
+  const workloadOnly = new Set([
+    'snap_pct', 'defense_snap_pct', 'special_teams_snap_pct',
+    'offense_snaps', 'defense_snaps', 'special_teams_snaps',
+  ]);
   return [...new Set(player.game_logs.flatMap(game => game.metrics.map(metric => metric.metric))
-    .filter(metric => !metric.endsWith('_made') && !metric.endsWith('_attempts')))].sort();
+    .filter(metric => !metric.endsWith('_made') && !metric.endsWith('_attempts') && !workloadOnly.has(metric)))].sort();
 }
 function selectedPropMetric(player: PlayerProfile, preferred: string): string {
   const available = availablePropMetrics(player);
