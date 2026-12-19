@@ -229,7 +229,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     })
             continue
         player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
-        player_name = str(row.get("full_name") or row.get("player_name") or "")
+        player_name = str(row.get("full_name") or row.get("player_name") or row.get("player_display_name") or "")
         team = row.get("team") or row.get("recent_team") or ""
         base_context = {"season": season, "week": week, "team": team, "position": row.get("position")}
         if resource == "injuries":
