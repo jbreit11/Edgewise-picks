@@ -4504,3 +4504,50 @@ def test_nfl_prop_baseline_can_research_a_requested_upcoming_opponent():
     wr = next(item for item in bears["positions"] if item["position"] == "WR")
     assert wr["production_allowed"]["receiving_yards"]["games"] == 3
     assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 110.0
+
+
+def test_nfl_prop_baseline_exposes_each_available_workload_signal():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for index in range(6):
+            kickoff = base - timedelta(days=7 * index)
+            event_key = f"nfl:workload-game-{index}"
+            observed = kickoff + timedelta(hours=4)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "workload-target", "entity_name": "Workload Receiver",
+                "unit": "count", "source": "nflverse",
+                "event_key": event_key, "event_start_at": kickoff,
+                "observed_at": observed,
+                "context": {"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            }
+            db.add(DataObservation(
+                **common, metric="receiving_yards", value_number=40 + index,
+                source_record_id=f"workload-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="snap_pct", value_number=80 - index * 5,
+                source_record_id=f"workload-snaps-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="targets", value_number=10 - index,
+                source_record_id=f"workload-targets-{index}",
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/workload-target/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    signals = data["workload_signals"]
+    assert signals["snap_pct"]["games_with_data"] == 6
+    assert signals["snap_pct"]["last_5_average"] == pytest.approx(70)
+    assert signals["snap_pct"]["previous_5_average"] == 55
+    assert signals["snap_pct"]["difference"] == pytest.approx(15)
+    assert signals["snap_pct"]["direction"] == "up"
+    assert signals["targets"]["last_5_average"] == pytest.approx(8)
+    assert data["workload"]["metric"] == "snap_pct"
