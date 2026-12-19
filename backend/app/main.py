@@ -415,6 +415,7 @@ def analyze_matchup(
             "draw_percentage_points": round(draw_probability * 100 - raw_draw / total * 100, 2) if sport == "soccer" else None,
         }
     enough_history = home_games >= minimum_games and away_games >= minimum_games
+    research_ready = enough_history and market is not None
     return {
         "sport": sport,
         "league": league,
@@ -429,8 +430,17 @@ def analyze_matchup(
         "ratings_as_of": rating_data["ratings_as_of"],
         "market": market,
         "estimated_edge_percentage_points": edge,
-        "eligible_for_pick_ranking": enough_history and market is not None,
-        "status": "ready_for_research" if enough_history and market is not None else "insufficient_history_or_market_prices",
+        # Elo is a transparent baseline, not a validated probability model. Keep it
+        # out of automated pick ranking until chronological calibration and holdout
+        # performance gates have been implemented and passed.
+        "research_ready": research_ready,
+        "eligible_for_pick_ranking": False,
+        "ranking_blockers": [
+            "probabilities_not_yet_calibrated",
+            "no_untouched_model_holdout_validation",
+            "no_sport_specific_feature_validation",
+        ],
+        "status": "research_only_ready" if research_ready else "insufficient_history_or_market_prices",
         "minimum_games_per_team": minimum_games,
         "games_in_source_sample": rating_data["games_included"],
         "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Historical results are strictly limited to games before event_start_at, but incomplete coverage and the fixed home advantage can still distort estimates. No bet is recommended by this endpoint.",
