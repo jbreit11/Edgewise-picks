@@ -3073,6 +3073,7 @@ def test_nhl_boxscore_refresh_persists_game_player_stats(monkeypatch):
 
 
 def test_nhl_bulk_boxscore_refresh_only_fetches_live_or_final_games(monkeypatch):
+    from app.models import DataObservation
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
     calls = []
     scoreboard = {
