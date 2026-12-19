@@ -4511,7 +4511,7 @@ def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
 
     base = datetime(2026, 11, 1, tzinfo=timezone.utc)
     with TestingSessionLocal() as db:
-        for index in range(8):
+        for index in range(9):
             kickoff = base - timedelta(days=7 * index)
             common = {
                 "sport": "nfl", "league": "NFL", "entity_type": "player",
@@ -4525,10 +4525,11 @@ def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
                 **common, metric="receiving_yards", value_number=60 + index * 2,
                 source_record_id=f"scenario-yards-{index}",
             ))
-            db.add(DataObservation(
-                **common, metric="targets", value_number=8 + index,
-                source_record_id=f"scenario-targets-{index}",
-            ))
+            if index != 1:
+                db.add(DataObservation(
+                    **common, metric="targets", value_number=8 + index,
+                    source_record_id=f"scenario-targets-{index}",
+                ))
         db.commit()
 
     response = client.get(
@@ -4540,11 +4541,15 @@ def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
     assert scenario["production_metric"] == "receiving_yards"
     assert scenario["opportunity_metric"] == "targets"
     assert scenario["paired_games"] == 8
-    assert scenario["recent_window_paired_games"] == 5
-    assert scenario["recency_weighted_production_per_opportunity"] > 0
-    assert scenario["recent_opportunities_per_game"] == pytest.approx(10)
+    assert scenario["recent_window_paired_games"] == 4
+    assert scenario["recency_weighted_production_per_opportunity"] == pytest.approx(
+        sum(((60 + index * 2) / (8 + index)) * (0.85 ** index)
+            for index in range(9) if index != 1)
+        / sum(0.85 ** index for index in range(9) if index != 1)
+    )
+    assert scenario["recent_opportunities_per_game"] == pytest.approx(10.25)
     assert scenario["scenario_value"] == pytest.approx(
-        scenario["recency_weighted_production_per_opportunity"] * 10
+        scenario["recency_weighted_production_per_opportunity"] * 10.25
     )
     assert "not a calibrated projection" in scenario["note"]
 
