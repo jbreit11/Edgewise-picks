@@ -317,8 +317,9 @@ export default function SportsDataCenter() {
           </button>
           {propError && <p className="error">{propError}</p>}
           {propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)] && (() => {
-            const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + propMetric];
-            return <div className="stats">
+            const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + selectedPropMetric(player, propMetric)];
+            return <>
+            <div className="stats">
               <article><small>LAST 5 AVG</small><strong>{baseline.last_5.average ?? '—'}</strong><small>{baseline.last_5.games} games</small></article>
               <article><small>LAST 5 MEDIAN</small><strong>{baseline.last_5.median ?? '—'}</strong><small>Middle result</small></article>
               <article><small>LAST 5 RANGE</small><strong>{baseline.last_5.minimum ?? '—'}–{baseline.last_5.maximum ?? '—'}</strong><small>Low to high</small></article>
@@ -334,7 +335,8 @@ export default function SportsDataCenter() {
               <article><small>CURRENT OVER STREAK</small><strong>{baseline.consistency.current_over_streak == null ? '—' : baseline.consistency.current_over_streak}</strong><small>Consecutive games above line</small></article>
               <article><small>LAST 5 VS PREVIOUS 5</small><strong>{baseline.recent_trend ? (baseline.recent_trend.difference > 0 ? '+' : '') + baseline.recent_trend.difference : 'Need 10 games'}</strong><small>{baseline.recent_trend ? 'Recent average is ' + baseline.recent_trend.direction : 'More game history required'}</small></article>
             </div>
-            <p className="muted smallnote">Based on {baseline.games_available} available game-level observations. This is a historical sample, not a forecast.</p>;
+            <p className="muted smallnote">Based on {baseline.games_available} available game-level observations. This is a historical sample, not a forecast.</p>
+            </>;
           })()}
           <p className="muted smallnote">Descriptive history only—not a forecast or an edge. No opponent, minutes, role, injury or odds adjustment.</p>
         </div>}
