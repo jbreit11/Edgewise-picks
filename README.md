@@ -2,13 +2,14 @@
 
 An Android-first sports picks tracker, built as an installable web app (PWA).
 
-## Current build
+## Current frontend
 - Add picks with event, sport, market, selection, odds, and tier.
 - Fixed starting stakes: Lean $10, Strong $20, Elite $30.
 - Timestamped local pick ledger with Win / Loss / Push settlement.
-- Bankroll, win-rate, and net-result summary.
-- Data is stored in the browser on the device; this version does not sync between devices.
-- Demo/sample picks are not included in results.
+- Dedicated moneyline parlay builder: Favorites (1–10 legs) and Underdogs (1–3 legs).
+- Combined parlay odds, estimated payout, and separate favorites/underdogs performance tracking.
+- CSV export for the moneyline parlay ledger.
+- Browser-local storage only; records do not yet sync between devices.
 
 ## Run locally
 1. Install Node.js 22 or newer.
@@ -18,24 +19,17 @@ An Android-first sports picks tracker, built as an installable web app (PWA).
 5. Run `npm run build` to create the production build in `frontend/dist`.
 
 ## Deployment
-The GitHub Actions workflow in `.github/workflows/deploy.yml` builds and deploys the frontend to GitHub Pages when code is pushed to `main`. In the repository's Settings → Pages, set the build and deployment source to **GitHub Actions**. The site will then be available at the repository's GitHub Pages address. Open it in Chrome on Android and use the browser menu's **Install app** or **Add to Home screen** option.
+The GitHub Actions workflow in `.github/workflows/deploy.yml` builds and deploys the frontend to GitHub Pages when code is pushed to `main`. In the repository's Settings → Pages, set the build and deployment source to **GitHub Actions**. Open the published site in Chrome on Android and use **Install app** or **Add to Home screen**.
+
+## Backend and historical backtesting foundation
+A separate FastAPI service currently provides:
+- Persistent database models and endpoints for straight picks and moneyline parlays.
+- Server-side validation of favorites/underdog leg limits and combined American odds.
+- Historical moneyline outcome storage and a protected batch import endpoint.
+- A historical parlay backtest endpoint reporting win rate, net profit, and ROI for same-day combinations using imported closing-line outcomes.
+- Automated API tests for pick, parlay, historical import, and backtest behavior.
+
+The backend is not hosted or connected to the Android app yet. The app's parlay and pick ledgers still use browser storage. The historical backtest engine has no historical dataset loaded; we must choose a licensed odds/results provider and import its data before meaningful previous-year percentages can be reported. No performance result should be represented as proven until dataset coverage and methodology are verified.
 
 ## Important limitations
-This is an early working tracker, not a live betting-picks service. Live odds, injuries, lineups, weather, AI-generated predictions, sportsbook integrations, cloud accounts, and automated refreshes are not connected. Performance numbers reflect only picks manually entered and settled in this browser. No outcome or profit is guaranteed.
-
-
-## Backend foundation (early development)
-A separate FastAPI service now provides:
-- A health endpoint at `/health`.
-- Persistent pick records in SQLite locally (PostgreSQL can be supplied through `DATABASE_URL` for hosting).
-- Server-side fixed stakes for Lean ($10), Strong ($20), and Elite ($30).
-- Pregame-only pick creation and settlement only after event start.
-- Duplicate-settlement protection and automated API tests.
-
-### Run the backend locally
-1. From the `backend` folder, create a Python virtual environment.
-2. Install dependencies with `pip install -r requirements-dev.txt`.
-3. Start the API with `uvicorn app.main:app --reload`.
-4. Open `/docs` on the local API address to inspect and try the endpoints.
-
-The backend is not hosted or connected to the Android app yet. The app still uses browser storage until we deploy the API, connect the screens, and verify cloud persistence. Do not add API keys or passwords to this repository.
+Live odds, injuries, lineups, weather, AI-generated predictions, sportsbook integrations, cloud accounts, and automated refreshes are not connected. The API has no user accounts or per-user access control and must not be exposed as a public multi-user service yet. Do not add API keys or passwords to this repository. No outcome or profit is guaranteed.
