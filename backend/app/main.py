@@ -984,6 +984,13 @@ def compare_market_odds(
         for bookmaker, quotes in market["bookmakers"].items():
             if len(quotes) < 2:
                 continue
+            # A standard soccer moneyline is a three-way market. Renormalizing
+            # only home/away when the draw price is missing creates a false
+            # two-way "no-vig" baseline and materially overstates both sides.
+            if (market["sport"] == "soccer"
+                    and market["market_type"] == "moneyline"
+                    and "draw" not in {selection.strip().casefold() for selection in quotes}):
+                continue
             probabilities = {selection: american_implied_probability(row.odds_american)
                              for selection, row in quotes.items()}
             total = sum(probabilities.values())
