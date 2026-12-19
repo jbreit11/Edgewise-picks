@@ -2061,19 +2061,21 @@ def test_elo_ratings_exclude_games_at_or_after_pregame_cutoff():
         ("past-game", cutoff - timedelta(days=1), 3, 1),
         ("target-game", cutoff, 0, 5),
         ("future-game", cutoff + timedelta(days=1), 0, 7),
+        ("late-imported-game", cutoff - timedelta(days=2), 9, 0),
     ]:
         db.add_all([
             DataObservation(sport="nhl", league="NHL", event_key=event, event_start_at=start,
                 entity_type="event", entity_id=event, metric="game_status", value_text="Final",
-                source="test", source_record_id=f"{event}:status", observed_at=start + timedelta(hours=3), context={}),
+                source="test", source_record_id=f"{event}:status",
+                observed_at=(cutoff + timedelta(hours=1) if event == "late-imported-game" else start + timedelta(hours=3)), context={}),
             DataObservation(sport="nhl", league="NHL", event_key=event, event_start_at=start,
                 entity_type="team", entity_id="HOME", entity_name="Home", metric="home_score",
                 value_number=home_score, source="test", source_record_id=f"{event}:home",
-                observed_at=start + timedelta(hours=3), context={}),
+                observed_at=(cutoff + timedelta(hours=1) if event == "late-imported-game" else start + timedelta(hours=3)), context={}),
             DataObservation(sport="nhl", league="NHL", event_key=event, event_start_at=start,
                 entity_type="team", entity_id="AWAY", entity_name="Away", metric="away_score",
                 value_number=away_score, source="test", source_record_id=f"{event}:away",
-                observed_at=start + timedelta(hours=3), context={}),
+                observed_at=(cutoff + timedelta(hours=1) if event == "late-imported-game" else start + timedelta(hours=3)), context={}),
         ])
     db.commit()
     db.close()
