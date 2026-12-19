@@ -124,7 +124,7 @@ VENUES = [
         "id": "loanDepot_park", "name": "loanDepot park",
         "aliases": ["Marlins Park", "Miami Marlins"],
         "city": "Miami", "state": "Florida", "country": "USA",
-        "sport": ["baseball"], "roof_type": "fixed_dome", "enclosed": True,
+        "sport": ["baseball"], "roof_type": "retractable", "enclosed": True,
         "coordinates": {"latitude": 25.7781, "longitude": -80.2197},
         "weather_rule": "Outdoor weather should not be applied to on-field conditions.",
     },
