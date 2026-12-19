@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_team_roster, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -289,6 +289,35 @@ def get_event_weather(
     """Fetch forecast or historical hourly weather for a venue coordinate."""
     try:
         return event_weather(latitude, longitude, event_date, event_hour)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/data/mlb/player/{person_id}/stats")
+def get_mlb_player_stats(
+    person_id: int = Path(ge=1),
+    season: int = Query(ge=1876, le=2100),
+    group: str = Query(default="hitting", pattern="^(hitting|pitching|fielding)$"),
+    stats: str = Query(default="season", pattern="^(season|gameLog|yearByYear)$"),
+):
+    try:
+        return mlb_player_stats(person_id, season, group, stats)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/data/mlb/team/{team_id}/roster")
+def get_mlb_team_roster(
+    team_id: int = Path(ge=1),
+    season: int = Query(ge=1876, le=2100),
+    roster_type: str = Query(default="active", pattern="^(active|40Man|nonRoster)$"),
+):
+    try:
+        return mlb_team_roster(team_id, season, roster_type)
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
