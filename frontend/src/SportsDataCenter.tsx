@@ -13,7 +13,8 @@ type QualityRow = { sport: string; source: string; metric: string; observations:
 type PlayerMetric = { metric: string; value_number: number | null; value_text: string | null; unit: string; source: string; observed_at: string; event_key: string | null; context: Record<string, unknown> };
 type PlayerGameLog = { event_key: string; game_date: string | null; opponent: string | null; team: string | null; metrics: PlayerMetric[] };
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
-type PropBaseline = { games_available: number; line: number | null; last_5: { games: number; average: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null }; last_10: { games: number; average: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null }; data_note: string };
+type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
+type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -310,10 +311,15 @@ export default function SportsDataCenter() {
             const baseline = propBaselines[player.sport + ':' + player.player_id + ':' + propMetric];
             return <div className="stats">
               <article><small>LAST 5 AVG</small><strong>{baseline.last_5.average ?? '—'}</strong><small>{baseline.last_5.games} games</small></article>
-              <article><small>LAST 5 OVER</small><strong>{baseline.last_5.hit_rate_over == null ? '—' : baseline.last_5.hit_rate_over + '%'}</strong><small>Historical frequency</small></article>
+              <article><small>LAST 5 MEDIAN</small><strong>{baseline.last_5.median ?? '—'}</strong><small>Middle result</small></article>
+              <article><small>LAST 5 RANGE</small><strong>{baseline.last_5.minimum ?? '—'}–{baseline.last_5.maximum ?? '—'}</strong><small>Low to high</small></article>
+              <article><small>LAST 5 OVER / UNDER / PUSH</small><strong>{baseline.last_5.hit_rate_over == null ? '—' : baseline.last_5.hit_rate_over + '%'} / {baseline.last_5.hit_rate_under == null ? '—' : baseline.last_5.hit_rate_under + '%'} / {baseline.last_5.push_rate == null ? '—' : baseline.last_5.push_rate + '%'}</strong><small>At line {baseline.line}</small></article>
               <article><small>LAST 10 AVG</small><strong>{baseline.last_10.average ?? '—'}</strong><small>{baseline.last_10.games} games</small></article>
-              <article><small>LAST 10 OVER</small><strong>{baseline.last_10.hit_rate_over == null ? '—' : baseline.last_10.hit_rate_over + '%'}</strong><small>Historical frequency</small></article>
-            </div>;
+              <article><small>LAST 10 MEDIAN</small><strong>{baseline.last_10.median ?? '—'}</strong><small>Middle result</small></article>
+              <article><small>LAST 10 RANGE</small><strong>{baseline.last_10.minimum ?? '—'}–{baseline.last_10.maximum ?? '—'}</strong><small>Low to high</small></article>
+              <article><small>LAST 10 OVER / UNDER / PUSH</small><strong>{baseline.last_10.hit_rate_over == null ? '—' : baseline.last_10.hit_rate_over + '%'} / {baseline.last_10.hit_rate_under == null ? '—' : baseline.last_10.hit_rate_under + '%'} / {baseline.last_10.push_rate == null ? '—' : baseline.last_10.push_rate + '%'}</strong><small>At line {baseline.line}</small></article>
+            </div>
+            <p className="muted smallnote">Based on {baseline.games_available} available game-level observations. This is a historical sample, not a forecast.</p>;
           })()}
           <p className="muted smallnote">Descriptive history only—not a forecast or an edge. No opponent, minutes, role, injury or odds adjustment.</p>
         </div>}
