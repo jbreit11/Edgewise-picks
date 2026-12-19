@@ -3661,7 +3661,7 @@ def test_nfl_team_stats_are_game_scoped_and_prop_baseline_shows_team_level_defen
         "team": "AAA", "opponent_team": "BBB", "passing_yards": "275",
     }], "2026-09-10T00:00:00+00:00")
     passing_row = next(row for row in normalized if row["metric"] == "passing_yards")
-    assert passing_row["event_key"] == "2026_01_AAA_BBB"
+    assert passing_row["event_key"] == "nfl:2026_01_AAA_BBB"
     assert passing_row["context"]["stat_scope"] == "game"
     assert passing_row["context"]["opponent_team_id"] == "BBB"
 
