@@ -1479,6 +1479,22 @@ def test_priority_sports_route_rejects_unknown_sport():
     assert response.status_code == 422
 
 
+def test_nfl_snap_counts_normalize_player_workload_metrics():
+    rows = data_sources.normalize_nfl_rows("snap_counts", [{
+        "pfr_player_id": "pfr-123", "player": "Example Receiver", "position": "WR",
+        "team": "GB", "opponent": "CHI", "season": "2026", "week": "16",
+        "game_id": "2026_16_GB_CHI", "offense_snaps": "58", "offense_pct": "0.91",
+        "defense_snaps": "0", "defense_pct": "0.00", "st_snaps": "4", "st_pct": "0.08",
+    }], observed_at="2026-12-20T04:00:00+00:00")
+    metrics = {row["metric"]: row for row in rows}
+    assert metrics["snap_pct"]["value_number"] == pytest.approx(0.91)
+    assert metrics["snap_pct"]["unit"] == "percent"
+    assert metrics["offense_snaps"]["value_number"] == 58
+    assert metrics["special_teams_snaps"]["value_number"] == 4
+    assert metrics["snap_pct"]["entity_id"] == "pfr-123"
+    assert metrics["snap_pct"]["context"]["stat_scope"] == "game"
+
+
 def test_nfl_schedule_normalizes_venue_roof_surface_and_weather_context():
     rows = data_sources.normalize_nfl_rows("schedules", [{
         "game_id": "2026_16_GB_CHI", "season": "2026", "week": "16",
