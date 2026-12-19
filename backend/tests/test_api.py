@@ -1800,6 +1800,22 @@ def test_ncaab_stats_normalizer_handles_team_and_individual_rows():
     assert players[0]["metric"] == "points_per_game"
     assert players[0]["value_number"] == 21.7
 
+    ranked_players = data_sources.normalize_ncaab_stats({
+        "players": [{
+            "playerId": 45, "playerName": "Ranked Forward", "statName": "Rebounds Per Game",
+            "statValue": "9.2", "rank": 7, "conferenceName": "Big Ten",
+            "teamName": "Example State", "position": "F", "gamesPlayed": 18,
+            "jerseyNumber": 24,
+        }]
+    }, "individual/21", 2026)[0]
+    assert ranked_players["context"]["rank"] == 7
+    assert ranked_players["context"]["conference"] == "Big Ten"
+    assert ranked_players["context"]["team"] == "Example State"
+    assert ranked_players["context"]["position"] == "F"
+    assert ranked_players["context"]["games_played"] == 18
+    assert ranked_players["context"]["source_stat_label"] == "Rebounds Per Game"
+    assert ranked_players["metric"] == "rebounds_per_game"
+
 
 def test_ncaab_stats_refresh_requires_category_and_stores_rows(monkeypatch):
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
