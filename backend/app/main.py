@@ -1301,20 +1301,31 @@ def get_player_prop_baseline(
     db: Session = Depends(get_db),
 ):
     """Summarize observed game logs for research; this is not a probability forecast."""
+    # Deduplicate in the database before building the game sample. Applying a
+    # raw-row LIMIT first can let duplicate provider snapshots crowd out older
+    # unique games; removing the cap entirely can make this endpoint unbounded.
+    latest_game_observations = select(
+        DataObservation.id.label("observation_id"),
+        func.row_number().over(
+            partition_by=DataObservation.event_key,
+            order_by=(DataObservation.observed_at.desc(), DataObservation.id.desc()),
+        ).label("row_number"),
+    ).where(
+        DataObservation.entity_type == "player",
+        DataObservation.entity_id == player_id,
+        DataObservation.sport == sport.strip().lower(),
+        DataObservation.metric == metric.strip().lower(),
+        DataObservation.event_key.is_not(None),
+        DataObservation.value_number.is_not(None),
+        DataObservation.context["stat_scope"].as_string() == "game",
+    ).subquery()
     rows = db.execute(
-        select(DataObservation).where(
-            DataObservation.entity_type == "player",
-            DataObservation.entity_id == player_id,
-            DataObservation.sport == sport.strip().lower(),
-            DataObservation.metric == metric.strip().lower(),
-            DataObservation.event_key.is_not(None),
-        ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
+        select(DataObservation)
+        .join(latest_game_observations, DataObservation.id == latest_game_observations.c.observation_id)
+        .where(latest_game_observations.c.row_number == 1)
+        .order_by(DataObservation.observed_at.desc(), DataObservation.id.desc())
     ).scalars().all()
-    by_event = {}
-    for row in rows:
-        if (row.context or {}).get("stat_scope") != "game" or row.value_number is None:
-            continue
-        by_event.setdefault(row.event_key, row)
+    by_event = {row.event_key: row for row in rows}
     def game_sort_timestamp(row):
         # Prefer the event's actual start, then the provider's game-date context.
         # observed_at is only a fallback because feeds can backfill old games later.
