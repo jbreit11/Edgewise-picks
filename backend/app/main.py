@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_nhl_boxscore, normalize_nhl_leaders, normalize_nhl_player_landing, normalize_nhl_roster, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
+from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_espn_ncaab_boxscore, espn_ncaab_event_summary, normalize_nhl_boxscore, normalize_nhl_leaders, normalize_nhl_player_landing, normalize_nhl_roster, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MarketOddsSnapshot, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -1410,15 +1410,41 @@ def refresh_priority_sports_data(
                     aliased_observations.append(aliased)
                 observations.extend(aliased_observations)
         elif sport == "ncaab":
-            if resource not in {"scoreboard", "stats"}:
-                raise ValueError("NCAAB refresh currently supports scoreboard and stats.")
-            result = ncaa_basketball_data(resource, date_value, season, game_id, stat_path)
-            if resource == "scoreboard":
-                observations = normalize_ncaab_scoreboard(result["data"], result["checked_at"])
+            if resource not in {"scoreboard", "stats", "boxscores"}:
+                raise ValueError("NCAAB refresh currently supports scoreboard, stats and boxscores.")
+            if resource == "boxscores":
+                if not date_value:
+                    raise ValueError("NCAAB boxscore refresh requires a date in YYYY-MM-DD format.")
+                result = espn_league_scoreboard("basketball", "mens-college-basketball", date_value)
+                observations = []
+                summary_urls = []
+                for event in (result.get("data", {}).get("events") or []):
+                    if not isinstance(event, dict) or not event.get("id"):
+                        continue
+                    competition = (event.get("competitions") or [{}])[0]
+                    status = competition.get("status") or event.get("status") or {}
+                    status_type = status.get("type") or {}
+                    state = str(status_type.get("name") or status_type.get("state") or status.get("displayClock") or "").casefold()
+                    completed = status_type.get("completed") is True or "final" in state
+                    in_progress = status_type.get("completed") is False and (
+                        status_type.get("state") == "in" or "half" in state or "ot" in state
+                    )
+                    if not (completed or in_progress):
+                        continue
+                    summary = espn_ncaab_event_summary(str(event["id"]))
+                    observations.extend(normalize_espn_ncaab_boxscore(
+                        summary["data"], str(event["id"]), summary["checked_at"]
+                    ))
+                    summary_urls.append(summary["source_url"])
+                result = {**result, "boxscore_source_urls": summary_urls}
             else:
-                if not stat_path:
-                    raise ValueError("NCAAB stats refresh requires stat_path such as team/28 or individual/20.")
-                observations = normalize_ncaab_stats(result["data"], stat_path, season or datetime.now(timezone.utc).year, result["checked_at"])
+                result = ncaa_basketball_data(resource, date_value, season, game_id, stat_path)
+                if resource == "scoreboard":
+                    observations = normalize_ncaab_scoreboard(result["data"], result["checked_at"])
+                else:
+                    if not stat_path:
+                        raise ValueError("NCAAB stats refresh requires stat_path such as team/28 or individual/20.")
+                    observations = normalize_ncaab_stats(result["data"], stat_path, season or datetime.now(timezone.utc).year, result["checked_at"])
         else:
             if resource == "boxscores":
                 score_result = nhl_data("score", date_value, game_id, team, player_id)
