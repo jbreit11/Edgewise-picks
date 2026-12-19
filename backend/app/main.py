@@ -1582,6 +1582,13 @@ def refresh_priority_sports_data(
                         "season_type": schedule_row.get("season_type"),
                         "game_type": schedule_row.get("game_type"),
                         "week": schedule_row.get("week"),
+                        "roof": schedule_row.get("roof"),
+                        "surface": schedule_row.get("surface"),
+                        "stadium": schedule_row.get("stadium"),
+                        "location": schedule_row.get("location"),
+                        "temperature_f": schedule_row.get("temp"),
+                        "wind_mph": schedule_row.get("wind"),
+                        "divisional_game": schedule_row.get("div_game"),
                     }
                     try:
                         game_day = datetime.fromisoformat(str(game_day_value).replace("Z", "+00:00")).date()
@@ -1649,6 +1656,13 @@ def refresh_priority_sports_data(
                         "season_type": schedule_context.get("season_type"),
                         "game_type": schedule_context.get("game_type"),
                         "week": schedule_context.get("week") or context.get("week"),
+                        "roof": schedule_context.get("roof"),
+                        "surface": schedule_context.get("surface"),
+                        "stadium": schedule_context.get("stadium"),
+                        "location": schedule_context.get("location"),
+                        "temperature_f": schedule_context.get("temperature_f"),
+                        "wind_mph": schedule_context.get("wind_mph"),
+                        "divisional_game": schedule_context.get("divisional_game"),
                     })
                     if not team:
                         observation["context"] = context
