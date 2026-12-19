@@ -3751,3 +3751,47 @@ def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
     assert ppr.json()["average_stat_metric_coverage_percent"] == 90.0
     assert "treated as zero" in ppr.json()["data_note"]
     assert "not forward projections" in ppr.json()["data_note"]
+
+
+def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
+    from app.models import MarketOddsSnapshot
+
+    observed = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        quotes = [
+            ("GB", -150, "DraftKings", "gb-dk"),
+            ("CHI", 130, "DraftKings", "chi-dk"),
+            ("GB", -145, "FanDuel", "gb-fd"),
+            ("CHI", 125, "FanDuel", "chi-fd"),
+            ("GB", -140, "BookB", "gb-b"),
+        ]
+        for selection, odds, book, record_id in quotes:
+            db.add(MarketOddsSnapshot(
+                event_key="espn:nfl:nfl:odds-compare", sport="nfl", league="NFL",
+                event_start_at=observed + timedelta(days=1), market_type="moneyline",
+                market_name="Moneyline", selection=selection, line_value=None,
+                odds_american=odds, bookmaker=book, source="test",
+                source_record_id=record_id, snapshot_type="update",
+                observed_at=observed,
+            ))
+        db.commit()
+
+    response = client.get("/api/odds/compare", params={
+        "sport": "nfl", "event_key": "espn:nfl:nfl:odds-compare",
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["markets_returned"] == 1
+    market = payload["markets"][0]
+    gb_best = next(item for item in market["best_prices"] if item["selection"] == "GB")
+    chi_best = next(item for item in market["best_prices"] if item["selection"] == "CHI")
+    assert gb_best["odds_american"] == -140
+    assert gb_best["bookmaker"] == "BookB"
+    assert chi_best["odds_american"] == 130
+    assert chi_best["bookmaker"] == "DraftKings"
+    assert market["books_with_quotes"] == 3
+    assert len(market["book_no_vig_baselines"]) == 2
+    dk = next(item for item in market["book_no_vig_baselines"] if item["bookmaker"] == "DraftKings")
+    assert sum(dk["selections"].values()) == 100
+    assert dk["overround_percent"] > 0
+    assert "not a prediction" in payload["data_note"]
