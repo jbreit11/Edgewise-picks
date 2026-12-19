@@ -937,7 +937,10 @@ def compare_market_odds(
         query = query.where(MarketOddsSnapshot.event_key == event_key)
     if market_type:
         query = query.where(MarketOddsSnapshot.market_type == market_type)
-    rows = db.execute(query.order_by(MarketOddsSnapshot.observed_at.desc()).limit(5000)).scalars().all()
+    # Keep the full filtered quote set before grouping. A hard cap can drop
+    # older outcomes from an otherwise valid market and distort best-price or
+    # no-vig comparisons when the feed history grows.
+    rows = db.execute(query.order_by(MarketOddsSnapshot.observed_at.desc())).scalars().all()
 
     markets = {}
     freshness_checked_at = datetime.now(timezone.utc)
