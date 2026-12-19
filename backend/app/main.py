@@ -2412,6 +2412,9 @@ def record_pick_odds_snapshot(
         raise HTTPException(status_code=404, detail="Pick not found.")
     observed_at = as_utc(payload.observed_at)
     event_start = as_utc(pick.event_start_at)
+    now = datetime.now(timezone.utc)
+    if observed_at > now:
+        raise HTTPException(status_code=400, detail="Odds snapshots cannot be timestamped in the future.")
     if observed_at > event_start:
         raise HTTPException(status_code=400, detail="Odds snapshots must be recorded no later than the event start.")
     if payload.snapshot_type == "closing":
