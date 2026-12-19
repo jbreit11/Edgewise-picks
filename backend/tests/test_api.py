@@ -2527,3 +2527,18 @@ def test_espn_spread_normalizer_does_not_guess_favorite_when_team_cannot_be_matc
         away_team="New York Jets",
     )
     assert not [row for row in rows if row["market_type"] == "spread"]
+
+
+def test_espn_spread_normalizer_uses_line_from_details_when_numeric_spread_missing():
+    payload = {"items": [{
+        "provider": {"name": "Example Book"},
+        "details": "Away FC -2.5",
+        "homeTeamOdds": {"spreadOdds": -110},
+        "awayTeamOdds": {"spreadOdds": -110},
+    }]}
+    rows = data_sources.normalize_espn_odds(
+        payload, "soccer", "777", home_team="Home FC", away_team="Away FC",
+        league_code="eng.1",
+    )
+    spreads = {row["selection"]: row["line_value"] for row in rows if row["market_type"] == "spread"}
+    assert spreads == {"Home FC": 2.5, "Away FC": -2.5}
