@@ -66,3 +66,21 @@ class HistoricalMoneylineOutcome(Base):
     result: Mapped[str] = mapped_column(String(10), nullable=False)
     bookmaker: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     is_closing_line: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+
+class HistoricalMarketOutcome(Base):
+    __tablename__ = "historical_market_outcomes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_key: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
+    sport: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    league: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    event_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    market_type: Mapped[str] = mapped_column(String(30), index=True, nullable=False)
+    market_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    selection: Mapped[str] = mapped_column(String(200), nullable=False)
+    line_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    odds_american: Mapped[int] = mapped_column(Integer, nullable=False)
+    result: Mapped[str] = mapped_column(String(10), nullable=False)
+    bookmaker: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    is_closing_line: Mapped[bool] = mapped_column(default=True, nullable=False)
