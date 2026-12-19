@@ -279,7 +279,7 @@ def test_historical_import_skips_duplicate_rows(monkeypatch):
         headers={"X-Import-Key": "test-secret"},
     )
     assert response.status_code == 201
-    assert response.json() == {"imported": 1, "skipped_duplicates": 1, "existing_records_refreshed_or_updated": 1}
+    assert response.json() == {"imported": 1, "skipped_duplicates": 1}
 
 
 def test_backtest_does_not_mix_bookmakers(monkeypatch):
@@ -844,7 +844,7 @@ def test_data_observation_import_deduplicates_and_preserves_provenance(monkeypat
         json={"observations": [row, row]},
     )
     assert response.status_code == 201
-    assert response.json() == {"imported": 1, "skipped_duplicates": 1}
+    assert response.json() == {"imported": 1, "skipped_duplicates": 1, "existing_records_refreshed_or_updated": 1}
 
     listed = client.get(
         "/api/data/observations",
