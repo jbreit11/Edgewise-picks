@@ -136,6 +136,7 @@ The current development priority is NFL, NCAA men's Division I basketball (NCAAB
 - Fetch schedule rows: `GET /api/data/pro/nfl/schedules`.
 - Fetch season player statistics: `GET /api/data/pro/nfl/player_stats?season=2026`.
 - Fetch injury reports: `GET /api/data/pro/nfl/injuries?season=2026`.
+- Fetch weekly team stats: `GET /api/data/pro/nfl/team_stats?season=2026`.
 - Fetch depth charts: `GET /api/data/pro/nfl/depth_charts?season=2026`.
 - Fetch rosters: `GET /api/data/pro/nfl/rosters?season=2026`.
 - Protected refresh/import for the normalized resources uses `POST /api/data/pro/nfl/{resource}/refresh?season=2026` with `X-Import-Key`.
@@ -170,8 +171,19 @@ These routes provide source access and initial normalized storage, not finished 
 ### Normalized scoreboard ingestion and first analysis layer
 
 - Protected NCAAB scoreboard refresh: `POST /api/data/pro/ncaab/scoreboard/refresh?date=YYYY-MM-DD` with `X-Import-Key`. It stores event status and home/away scores in the shared observation table.
-- NHL scoreboard refresh stores game status and home/away scores. NFL schedule, injury, depth-chart, roster and weekly player-stat refreshes use the same normalized observation store.
-- GitHub Actions workflow `.github/workflows/refresh-priority-sports.yml` is configured for NHL score refreshes every 10 minutes, NCAAB scoreboards every 20 minutes, NHL player leader refreshes once daily, and NFL data once daily. It requires repository secrets `EDGEWISE_API_URL` and `HISTORICAL_IMPORT_KEY`; without them it intentionally skips collection. This workflow does not itself provide backend hosting.
+- NHL scoreboard refresh stores game status and home/away scores. NFL schedule, injury, depth-chart, roster, weekly player-stat and weekly team-stat refreshes use the same normalized observation store.
+- GitHub Actions workflow `.github/workflows/refresh-priority-sports.yml` is configured for NHL scores and NFL schedules every 10 minutes, NCAAB scoreboards every 20 minutes, NHL player leader refreshes once daily, and NFL injuries/depth charts/rosters/player stats/team stats once daily. It requires repository secrets `EDGEWISE_API_URL` and `HISTORICAL_IMPORT_KEY`; without them it intentionally skips collection. This workflow does not itself provide backend hosting.
 - `GET /api/analysis/team-ratings?sport=nfl|ncaab|nhl` calculates transparent Elo ratings from completed games already stored. It only uses events with final statuses and both team scores.
 - `GET /api/analysis/matchup?sport=...&home_team_id=...&away_team_id=...&home_odds_american=...&away_odds_american=...` returns exploratory Elo probabilities, de-vigged market probabilities and percentage-point differences. It requires at least five completed games per team by default before marking a matchup eligible for further pick ranking.
 - These Elo outputs are a first research baseline, not a validated betting model or an automatic bet recommendation. Calibration, season resets, opponent strength adjustments, venue-specific effects, player availability, market movement, and walk-forward testing still need implementation.
+
+
+### ESPN public odds benchmark for NFL, NCAAB and NHL
+
+- Discover games and event IDs: `GET /api/data/espn/nfl/scoreboard?date=YYYY-MM-DD`, and replace `nfl` with `ncaab` or `nhl`.
+- Fetch an event's available lines: `GET /api/data/espn/{sport}/odds/{event_id}?home_team=HOME_ABBR&away_team=AWAY_ABBR`.
+- Store a timestamped odds snapshot: `POST /api/data/espn/{sport}/odds/{event_id}/refresh?home_team=HOME_ABBR&away_team=AWAY_ABBR` with `X-Import-Key`. Include `event_start_at` when known.
+- Read stored quotes: `GET /api/odds?sport=nfl` or filter by `event_key`, `market_type`, and `bookmaker`.
+- Current normalizer supports moneylines, spreads when the favored side can be identified from ESPN's details and supplied team abbreviations, and totals when American prices are supplied. It deliberately drops non-American prices and ambiguous spreads instead of guessing.
+- ESPN is an undocumented public endpoint, not an official supported developer API or a guaranteed commercial data license. It may return no lines, one provider, incomplete markets, or change without notice. Player props are not yet covered by this adapter. Do not treat it as a permanent production feed until terms, reliability and coverage are verified.
+- Odds refresh is currently on-demand per event; the scheduled workflow does not yet poll every event's odds automatically.
