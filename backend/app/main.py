@@ -940,6 +940,8 @@ def compare_market_odds(
     rows = db.execute(query.order_by(MarketOddsSnapshot.observed_at.desc()).limit(5000)).scalars().all()
 
     markets = {}
+    freshness_checked_at = datetime.now(timezone.utc)
+    freshness_limit_seconds = 900
     for row in rows:
         comparison_line = abs(row.line_value) if row.market_type == "spread" and row.line_value is not None else row.line_value
         key = (row.event_key, row.market_type, row.market_name, comparison_line)
@@ -953,12 +955,16 @@ def compare_market_odds(
         # Keep the newest quote for a selection at each book.
         previous = selection.get(row.bookmaker)
         observed = as_utc(row.observed_at)
+        quote_age_seconds = max(0, int((freshness_checked_at - observed).total_seconds()))
         if previous is None or observed > datetime.fromisoformat(previous["observed_at"]):
             selection[row.bookmaker] = {
                 "bookmaker": row.bookmaker, "odds_american": row.odds_american,
                 "decimal_odds": round(american_to_decimal(row.odds_american), 4),
                 "implied_probability_percent": round(american_implied_probability(row.odds_american) * 100, 2),
                 "observed_at": observed.isoformat(), "source": row.source,
+                "quote_age_seconds": quote_age_seconds,
+                "freshness_limit_seconds": freshness_limit_seconds,
+                "freshness": "fresh" if quote_age_seconds <= freshness_limit_seconds else "stale",
             }
         book_quotes = market["bookmakers"].setdefault(row.bookmaker, {})
         # Rows are newest-first, so retain the first quote for each book/outcome.
@@ -980,8 +986,15 @@ def compare_market_odds(
             total = sum(probabilities.values())
             if total <= 0:
                 continue
+            oldest_quote_age_seconds = max(
+                max(0, int((freshness_checked_at - as_utc(row.observed_at)).total_seconds()))
+                for row in quotes.values()
+            )
             book_baselines.append({
                 "bookmaker": bookmaker,
+                "freshness": "fresh" if oldest_quote_age_seconds <= freshness_limit_seconds else "stale",
+                "oldest_quote_age_seconds": oldest_quote_age_seconds,
+                "freshness_limit_seconds": freshness_limit_seconds,
                 "selections": {
                     selection: round(probability / total * 100, 2)
                     for selection, probability in probabilities.items()
@@ -999,7 +1012,9 @@ def compare_market_odds(
     return {
         "markets": results,
         "markets_returned": len(results),
-        "data_note": "Best prices are the strongest currently stored offers by selection. No-vig probabilities are calculated separately within each bookmaker using only matched outcomes at the same line. This is price comparison, not a prediction or bet recommendation; quote freshness and provider coverage vary.",
+        "freshness_checked_at": freshness_checked_at.isoformat(),
+        "freshness_limit_seconds": freshness_limit_seconds,
+        "data_note": "Best prices are the strongest currently stored offers by selection; each quote is labeled fresh or stale. No-vig probabilities are calculated separately within each bookmaker using matched outcomes at the same line. A baseline is labeled stale if any included outcome quote is older than the freshness limit. This is price comparison, not a prediction or bet recommendation; provider coverage varies.",
     }
 
 
