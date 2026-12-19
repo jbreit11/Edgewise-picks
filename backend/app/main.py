@@ -924,8 +924,13 @@ def get_data_quality(db: Session = Depends(get_db)):
     summary.sort(key=lambda item: (item["freshness"] == "stale", item["sport"], item["source"], item["metric"]))
     return {
         "checked_at": now.isoformat(),
+        # Keep "groups" for existing clients and expose "summary" for the
+        # Sports Data Center contract. Both keys intentionally reference the
+        # same normalized rows to avoid frontend/backend drift.
         "groups": summary,
+        "summary": summary,
         "total_observations": sum(item["observations"] for item in summary),
+        "fresh_groups": sum(1 for item in summary if item["freshness"] == "fresh"),
         "stale_groups": sum(1 for item in summary if item["freshness"] == "stale"),
         "note": "Freshness thresholds are conservative defaults, not guarantees of provider accuracy. Unknown metrics use a 24-hour default and are flagged.",
     }
