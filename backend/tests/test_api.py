@@ -1288,3 +1288,94 @@ def test_priority_sports_routes_validate_resource_and_return_provider(monkeypatc
 def test_priority_sports_route_rejects_unknown_sport():
     response = client.get("/api/data/pro/mlb/score")
     assert response.status_code == 422
+
+
+def test_nfl_injury_rows_normalize_player_status_and_provenance():
+    rows = data_sources.normalize_nfl_rows("injuries", [{
+        "gsis_id": "player-1", "full_name": "Example Player", "team": "GB",
+        "position": "QB", "report_status": "Questionable",
+        "practice_status": "Limited", "season": "2026", "week": "16",
+    }], observed_at="2026-12-19T12:00:00+00:00")
+    by_metric = {row["metric"]: row for row in rows}
+    assert by_metric["injury_status"]["value_text"] == "Questionable"
+    assert by_metric["practice_status"]["value_text"] == "Limited"
+    assert by_metric["injury_status"]["entity_id"] == "player-1"
+    assert by_metric["injury_status"]["source"] == "nflverse"
+
+
+def test_nfl_player_stats_normalize_numeric_metrics():
+    rows = data_sources.normalize_nfl_rows("player_stats", [{
+        "gsis_id": "player-2", "player_display_name": "Receiver",
+        "recent_team": "GB", "position": "WR", "season": "2026",
+        "week": "16", "receptions": "7", "receiving_yards": "92",
+        "player_id": "player-2",
+    }], observed_at="2026-12-19T12:00:00+00:00")
+    metrics = {row["metric"]: row["value_number"] for row in rows}
+    assert metrics["receptions"] == 7
+    assert metrics["receiving_yards"] == 92
+
+
+def test_nhl_scoreboard_normalizes_game_state_and_team_scores():
+    payload = {
+        "currentDate": "2026-12-19",
+        "games": [{
+            "id": 2026020999, "gameState": "LIVE",
+            "startTimeUTC": "2026-12-19T23:00:00Z",
+            "awayTeam": {"abbrev": "CHI", "name": {"default": "Chicago"}, "score": 2},
+            "homeTeam": {"abbrev": "MIN", "name": {"default": "Minnesota"}, "score": 3},
+        }],
+    }
+    rows = data_sources.normalize_nhl_scoreboard(payload, "2026-12-19T23:30:00Z")
+    metrics = {(row["entity_type"], row["entity_id"], row["metric"]): row for row in rows}
+    assert metrics[("event", "2026020999", "game_status")]["value_text"] == "LIVE"
+    assert metrics[("team", "CHI", "away_score")]["value_number"] == 2
+    assert metrics[("team", "MIN", "home_score")]["value_number"] == 3
+
+
+def test_nfl_refresh_is_protected_and_persists_injury_observations(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "nflverse_data", lambda resource, season: {
+        "provider": "nflverse", "source_url": "https://example.test/injuries.csv",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "data": [{
+            "gsis_id": "p-123", "full_name": "Test QB", "team": "GB",
+            "position": "QB", "report_status": "Questionable", "season": "2026", "week": "16",
+        }],
+    })
+    response = client.post(
+        "/api/data/pro/nfl/injuries/refresh",
+        params={"season": 2026},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 1
+
+
+def test_nhl_refresh_is_protected_and_persists_score_observations(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "nhl_data", lambda resource, date_value, game_id, team, player_id: {
+        "provider": "nhl_web_api", "source_url": "https://example.test/score",
+        "checked_at": "2026-12-19T23:30:00+00:00",
+        "data": {
+            "currentDate": "2026-12-19",
+            "games": [{
+                "id": 2026020999, "gameState": "LIVE",
+                "startTimeUTC": "2026-12-19T23:00:00Z",
+                "awayTeam": {"abbrev": "CHI", "name": {"default": "Chicago"}, "score": 2},
+                "homeTeam": {"abbrev": "MIN", "name": {"default": "Minnesota"}, "score": 3},
+            }],
+        },
+    })
+    response = client.post(
+        "/api/data/pro/nhl/score/refresh",
+        params={"date": "2026-12-19"},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 3
+
+
+def test_priority_refresh_requires_import_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post("/api/data/pro/nhl/score/refresh", params={"date": "2026-12-19"})
+    assert response.status_code == 503
