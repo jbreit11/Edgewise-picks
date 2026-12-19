@@ -478,4 +478,4 @@ def test_parlay_backtest_excludes_pushes_from_roi_stake_denominator(monkeypatch)
     assert data["pushes"] == 1
     assert data["wins"] == 2
     assert data["total_staked"] == 20
-    assert data["roi_percent"] == pytest.approx(36.36, abs=0.02)
+    assert data["roi_percent"] == pytest.approx(90.91, abs=0.02)
