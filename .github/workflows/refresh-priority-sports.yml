@@ -46,8 +46,8 @@ jobs:
       - name: Refresh NFL and NHL odds snapshots
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *'
         env:
-          EDGEWISE_API_URL: \${{ secrets.EDGEWISE_API_URL }}
-          HISTORICAL_IMPORT_KEY: \${{ secrets.HISTORICAL_IMPORT_KEY }}
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
         run: |
           if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
             echo "Skipped: backend URL and import key secrets are not configured."
@@ -63,8 +63,8 @@ jobs:
       - name: Refresh NCAAB odds snapshots
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/20 * * * *'
         env:
-          EDGEWISE_API_URL: \${{ secrets.EDGEWISE_API_URL }}
-          HISTORICAL_IMPORT_KEY: \${{ secrets.HISTORICAL_IMPORT_KEY }}
+          EDGEWISE_API_URL: ${{ secrets.EDGEWISE_API_URL }}
+          HISTORICAL_IMPORT_KEY: ${{ secrets.HISTORICAL_IMPORT_KEY }}
         run: |
           if [ -z "$EDGEWISE_API_URL" ] || [ -z "$HISTORICAL_IMPORT_KEY" ]; then
             echo "Skipped: backend URL and import key secrets are not configured."
