@@ -2857,3 +2857,45 @@ def test_settle_market_history_does_not_use_season_average_for_player_props(monk
     assert db.query(HistoricalMarketOutcome).filter(HistoricalMarketOutcome.market_type == "player_prop").count() == 0
     db.close()
 
+
+
+def test_player_prop_settlement_supports_player_in_market_name_and_rejects_combo_props(monkeypatch):
+    from app.models import DataObservation, HistoricalMarketOutcome, MarketOddsSnapshot
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    start = datetime.now(timezone.utc) - timedelta(days=2)
+    event_key = "test:nba:market-name-player-and-combo-guard"
+    db = TestingSessionLocal()
+    common = {
+        "event_key": event_key, "sport": "basketball", "league": "NBA",
+        "event_start_at": start, "market_type": "player_prop", "line_value": 24.5,
+        "odds_american": -110, "bookmaker": "TestBook", "source": "test",
+        "snapshot_type": "update", "observed_at": start - timedelta(hours=1),
+    }
+    db.add_all([
+        MarketOddsSnapshot(**common, market_name="Jayson Tatum Points", selection="Over", source_record_id="market-name-player"),
+        MarketOddsSnapshot(**common, market_name="Jayson Tatum Points + Rebounds", selection="Over", source_record_id="combo-prop"),
+        DataObservation(
+            sport="basketball", league="NBA", event_key=event_key, event_start_at=start,
+            entity_type="event", entity_id="game-3", entity_name="Boston vs New York",
+            metric="game_status", value_text="Final", source="test", source_record_id="market-name-status",
+            observed_at=start + timedelta(hours=4), context={},
+        ),
+        DataObservation(
+            sport="basketball", league="NBA", event_key=event_key, event_start_at=start,
+            entity_type="player", entity_id="player-0", entity_name="Jayson Tatum",
+            metric="points", value_number=30, source="test", source_record_id="market-name-points",
+            observed_at=start + timedelta(hours=4), context={"stat_scope": "game"},
+        ),
+    ])
+    db.commit()
+    db.close()
+    response = client.post("/api/data/settle-market-history", headers={"X-Import-Key": "edgewise-test-key"})
+    assert response.status_code == 200
+    assert response.json()["outcomes_created"] == 1
+    assert response.json()["player_props_skipped_unknown_market"] == 1
+    db = TestingSessionLocal()
+    outcomes = db.query(HistoricalMarketOutcome).filter(HistoricalMarketOutcome.market_type == "player_prop").all()
+    assert len(outcomes) == 1
+    assert outcomes[0].market_name == "Jayson Tatum Points"
+    assert outcomes[0].result == "win"
+    db.close()
