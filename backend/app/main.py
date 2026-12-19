@@ -375,6 +375,54 @@ def get_mlb_team_roster(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/data/mlb/team/{team_id}/roster/refresh")
+def refresh_mlb_team_roster(
+    team_id: int = Path(ge=1),
+    season: int = Query(ge=1876, le=2100),
+    roster_type: str = Query(default="active", pattern="^(active|40Man|nonRoster)$"),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Fetch and persist normalized MLB roster membership and player positions."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = mlb_team_roster(team_id, season, roster_type)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    observations = result.get("normalized_observations", [])
+    existing = set(db.execute(select(
+        DataObservation.sport, DataObservation.entity_type, DataObservation.entity_id,
+        DataObservation.metric, DataObservation.source, DataObservation.source_record_id,
+        DataObservation.observed_at,
+    )).all())
+    inserted = 0
+    for row in observations:
+        key = (
+            row["sport"], row["entity_type"], row["entity_id"], row["metric"],
+            row["source"], row["source_record_id"], row["observed_at"],
+        )
+        if key in existing:
+            continue
+        existing.add(key)
+        db.add(DataObservation(**row))
+        inserted += 1
+    db.commit()
+    return {
+        "provider": "mlb_stats_api",
+        "team_id": team_id,
+        "season": season,
+        "roster_type": roster_type,
+        "fetched_at": result["checked_at"],
+        "players_returned": len(result["data"].get("roster", [])),
+        "observations_inserted": inserted,
+        "observations_already_present": len(observations) - inserted,
+    }
+
+
 @app.get("/api/data/sportscore/{resource}")
 def get_sportscore_data(
     resource: str = Path(pattern="^(match|team|standings|topscorers|player|leaders|team-leaders|bracket|tracker)$"),
