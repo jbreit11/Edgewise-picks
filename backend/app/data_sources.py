@@ -797,7 +797,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 if not math.isfinite(number):
                     continue
                 output.append({
-                    "sport": "nfl", "league": "NFL", "event_key": str(game_id),
+                    "sport": "nfl", "league": "NFL", "event_key": f"nfl:{game_id}" if game_id else "",
                     "event_start_at": None, "entity_type": "team", "entity_id": team_id,
                     "entity_name": team_id, "metric": metric,
                     "value_number": number, "value_text": None, "unit": "",
