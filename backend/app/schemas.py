@@ -127,7 +127,6 @@ class HistoricalMoneylineImport(BaseModel):
 class OddsBandSummary(BaseModel):
     odds_band: str
     bets_tested: int
-    unique_events_tested: int
     wins: int
     losses: int
     pushes: int
@@ -214,6 +213,7 @@ class StraightBacktestSummary(BaseModel):
     start_date: str
     end_date: str
     bets_tested: int
+    unique_events_tested: int
     wins: int
     losses: int
     pushes: int
