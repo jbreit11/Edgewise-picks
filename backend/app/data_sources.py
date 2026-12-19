@@ -77,7 +77,7 @@ PROVIDERS = [
         "data": ["scores", "schedules", "rankings", "team_stats", "player_stats", "brackets", "game_details"],
         "access": "Free public community-hosted API; no API key",
         "freshness": "Depends on NCAA.com publication and community service availability",
-        "limitations": "Unofficial wrapper around NCAA.com pages; public instance rate-limited to 3 requests per second. Host our own instance if reliability becomes a problem.",
+        "limitations": "Unofficial wrapper around NCAA.com pages; current OpenAPI documents a public limit of 5 requests per second per IP, while the README may be older. Host our own instance if reliability becomes a problem.",
         "kind": "community_api",
         "url": "https://github.com/henrygd/ncaa-api",
     },
@@ -461,11 +461,14 @@ def ncaa_basketball_data(resource: str, date_value: str | None = None, season: i
             raise ValueError("An NCAA game id is required for game details.")
         suffix = {"boxscore": "boxscore", "play_by_play": "play-by-play", "team_stats": "team-stats"}[resource]
         path = f"/game/{game_id}/{suffix}"
+    elif resource == "stat_categories":
+        path = "/stats/basketball-men/d1"
     elif resource == "stats":
         if not stat_path or not re.fullmatch(r"(individual|team)/\d{1,3}", stat_path):
             raise ValueError("NCAA stats require a category such as individual/20 or team/28.")
         year = season or datetime.now(timezone.utc).year
-        path = f"/stats/basketball-men/d1/{year}/{stat_path}"
+        period = "current" if year == datetime.now(timezone.utc).year else str(year)
+        path = f"/stats/basketball-men/d1/{period}/{stat_path}"
     else:
         raise ValueError("Unsupported NCAA basketball resource.")
     url = f"{base}{path}"
@@ -474,7 +477,7 @@ def ncaa_basketball_data(resource: str, date_value: str | None = None, season: i
         "provider": "ncaa_api", "sport": "ncaab", "resource": resource,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "source_url": url, "attribution_required": True, "data": payload,
-        "note": "Community API wrapping NCAA.com pages; public service is rate-limited to 3 requests per second per IP.",
+        "note": "Community API wrapping NCAA.com pages; current OpenAPI documents a 5-requests-per-second public limit per IP. Respect upstream caching and rate limits.",
     }
 
 
