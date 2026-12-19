@@ -836,7 +836,12 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
     output = []
     id_fields = ("playerId", "player_id", "teamId", "team_id", "schoolId", "school_id", "id")
     name_fields = ("playerName", "player_name", "player", "teamName", "team_name", "team", "school", "name")
-    excluded = set(id_fields) | set(name_fields) | {"rank", "rankDisplay", "jersey", "jerseyNumber", "conference", "logo", "url"}
+    metadata_fields = {
+        "rank", "rankDisplay", "jersey", "jerseyNumber", "conference", "conferenceName",
+        "logo", "url", "position", "team", "teamName", "school", "schoolName",
+        "gamesPlayed", "games_played", "playerImage", "headshot",
+    }
+    excluded = set(id_fields) | set(name_fields) | metadata_fields
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
@@ -871,7 +876,17 @@ def normalize_ncaab_stats(payload: dict, stat_path: str, season: int, observed_a
                 "entity_name": entity_name, "metric": metric_key, "value_number": number,
                 "value_text": None, "unit": "", "source": "ncaa_api",
                 "source_record_id": f"{season}:{stat_path}:{entity_id}:{metric_key}",
-                "observed_at": timestamp, "context": {"season": season, "stat_path": stat_path},
+                "observed_at": timestamp,
+                "context": {
+                    "season": season,
+                    "stat_path": stat_path,
+                    "rank": row.get("rank") or row.get("rankDisplay"),
+                    "conference": row.get("conferenceName") or row.get("conference"),
+                    "team": row.get("teamName") or row.get("team") or row.get("schoolName") or row.get("school"),
+                    "position": row.get("position"),
+                    "games_played": row.get("gamesPlayed") or row.get("games_played"),
+                    "source_stat_label": str(stat_name) if stat_name else metric,
+                },
             })
     return output
 
