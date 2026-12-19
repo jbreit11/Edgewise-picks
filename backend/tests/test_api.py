@@ -3756,6 +3756,7 @@ def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
 
 def test_market_odds_persistence_retains_price_changes_without_duplicate_unchanged_quotes():
     from app.main import persist_market_odds
+    from app.models import MarketOddsSnapshot
 
     base_time = datetime(2026, 12, 19, 10, tzinfo=timezone.utc)
     base = {
