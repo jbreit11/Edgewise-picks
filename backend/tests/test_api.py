@@ -999,7 +999,10 @@ def test_data_quality_reports_fresh_and_stale_observations(monkeypatch):
     assert lineup["freshness"] == "stale"
     assert custom["used_default_freshness_policy"] is True
     assert data["total_observations"] == 3
+    assert data["fresh_groups"] == 2
     assert data["stale_groups"] == 1
+    # The frontend's public contract is summary; groups remains backward compatible.
+    assert data["summary"] == data["groups"]
 
 
 
