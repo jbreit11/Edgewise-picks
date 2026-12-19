@@ -125,3 +125,40 @@ A GitHub Actions workflow at `.github/workflows/refresh-mlb-scoreboard.yml` is c
 - `HISTORICAL_IMPORT_KEY`: the same strong secret configured on the backend.
 
 Until both secrets are present, the workflow safely skips rather than attempting an unauthenticated request. It uses the current Eastern Time calendar date for MLB's schedule. The workflow only refreshes MLB scoreboard data; other sports and player/roster refresh schedules still need provider-specific workflows and hosting.
+
+
+## Priority sports data sources: NFL, NCAAB and NHL
+
+The current development priority is NFL, NCAA men's Division I basketball (NCAAB), and NHL. MLB collection is deferred until its season approaches.
+
+### NFL — nflverse public releases
+- Provider registry: `GET /api/data/providers`.
+- Fetch schedule rows: `GET /api/data/pro/nfl/schedules`.
+- Fetch season player statistics: `GET /api/data/pro/nfl/player_stats?season=2026`.
+- Fetch injury reports: `GET /api/data/pro/nfl/injuries?season=2026`.
+- Fetch depth charts: `GET /api/data/pro/nfl/depth_charts?season=2026`.
+- Fetch rosters: `GET /api/data/pro/nfl/rosters?season=2026`.
+- Protected refresh/import for the normalized resources uses `POST /api/data/pro/nfl/{resource}/refresh?season=2026` with `X-Import-Key`.
+- The source publishes weekly player statistics, rosters, injuries, depth charts, play-by-play and schedules. Schedules may update every few minutes on game days; injury/depth/roster feeds follow their upstream schedules. This is not a guaranteed live sportsbook odds feed.
+
+### NCAAB — NCAA.com community API
+- Daily scoreboard: `GET /api/data/pro/ncaab/scoreboard?date=2026-12-19`.
+- Current-season schedule: `GET /api/data/pro/ncaab/schedule?season=2026` (uses the upstream schedule-alt route; the older monthly schedule endpoint is limited to 2025 and earlier).
+- AP rankings: `GET /api/data/pro/ncaab/rankings`.
+- Game boxscore / play-by-play / team stats: `GET /api/data/pro/ncaab/boxscore?game_id=GAME_ID`, `play_by_play`, or `team_stats`.
+- Stat-category data: `GET /api/data/pro/ncaab/stats?season=2026&stat_path=individual/20` or `team/28`.
+- School directory: `GET /api/data/pro/ncaab/schools`.
+- This is an unofficial community wrapper around NCAA.com pages. Its public instance is limited to 3 requests per second per IP; responses are currently fetched on demand and not yet normalized into the prediction observation store.
+
+### NHL — NHL public web endpoints
+- Scores: `GET /api/data/pro/nhl/score?date=2026-12-19`.
+- Schedule: `GET /api/data/pro/nhl/schedule?date=2026-12-19`.
+- Standings: `GET /api/data/pro/nhl/standings`.
+- Team roster: `GET /api/data/pro/nhl/roster?team=CHI`.
+- Skater/goalie leaders: `GET /api/data/pro/nhl/skater_leaders` and `goalie_leaders`.
+- Game boxscore, play-by-play and landing data: use `boxscore`, `play_by_play`, or `landing` with `game_id`.
+- Player profile: use `player` with `player_id`.
+- Protected scoreboard refresh: `POST /api/data/pro/nhl/score/refresh?date=2026-12-19` with `X-Import-Key`; normalized event status and home/away scores are stored.
+- The NHL web endpoints are publicly reachable but undocumented and not a contractual commercial feed. Their stability and reuse terms must be verified before monetization.
+
+These routes provide source access and initial normalized storage, not finished predictions. The next work is to ingest NCAAB game results into the common observation schema, schedule safe refreshes, build feature sets from historical results, and connect those features to the pick engine. Live sportsbook odds, verified player prop markets, injury/news coverage, and a validated prediction model remain separate work.
