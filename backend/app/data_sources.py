@@ -775,7 +775,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             depth = row.get("depth_position") or row.get("depth_team") or row.get("depth")
             if depth not in (None, ""):
                 output.append({
-                    "sport": "nfl", "league": "NFL", "event_key": event_key,
+                    "sport": "nfl", "league": "NFL", "event_key": f"nfl:{game_id}" if game_id else "",
                     "event_start_at": None, "entity_type": "player", "entity_id": player_id,
                     "entity_name": player_name, "metric": "depth_chart_position",
                     "value_number": None, "value_text": str(depth), "unit": "",
