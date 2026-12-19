@@ -1745,7 +1745,7 @@ def scan_historical_league_edges(
             "holdout_minimum_unique_events": holdout_minimum,
             "holdout_gate_passed": holdout_gate,
             "validation_status": validation_status,
-            "candidate_for_replication": full_settled >= min_bets and positive_holdout,
+            "candidate_for_replication": full_event_count >= min_bets and positive_holdout,
             "split_method": "Chronological unique-event split: oldest 70% training, newest 30% untouched holdout",
         })
     reports.sort(key=lambda item: (
@@ -1757,7 +1757,7 @@ def scan_historical_league_edges(
         "pre_event_snapshot_rows_scanned": sum(1 for row in rows if row.price_basis == "latest_pre_event_snapshot"),
         "price_basis_filter": "verified_closing_and_pre_event_proxy" if include_pre_event_snapshots else "verified_closing_lines_only",
         "segments_found": len(reports),
-        "minimum_settled_bets": min_bets, "flat_stake": stake,
+        "minimum_unique_events": min_bets, "flat_stake": stake,
         "training_fraction": 0.70, "holdout_fraction": 0.30, "segments": reports,
         "warning": "The newest 30% is held out chronologically and is not used to rank training-period discovery. Positive holdout ROI is only a candidate for replication, not proof of an edge. This screen does not correct for multiple comparisons, survivorship, stale prices, market limits, or data-source bias. Validate on a later untouched period and compare against a vig-aware baseline.",
     }
