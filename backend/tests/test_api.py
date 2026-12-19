@@ -1600,6 +1600,18 @@ def test_nfl_prop_baseline_includes_latest_injury_and_depth_chart_context():
     assert availability["depth_chart_position"]["value"] == "WR1"
 
 
+def test_nfl_depth_chart_rows_normalize_without_unbound_event_key():
+    rows = data_sources.normalize_nfl_rows("depth_charts", [{
+        "gsis_id": "player-depth-1", "full_name": "Example Receiver",
+        "team": "GB", "position": "WR", "season": "2026", "week": "16",
+        "game_id": "2026_16_GB_CHI", "depth_position": "WR1",
+    }], observed_at="2026-12-20T04:00:00+00:00")
+    assert len(rows) == 1
+    assert rows[0]["event_key"] == "nfl:2026_16_GB_CHI"
+    assert rows[0]["metric"] == "depth_chart_position"
+    assert rows[0]["value_text"] == "WR1"
+
+
 def test_nfl_snap_counts_normalize_player_workload_metrics():
     rows = data_sources.normalize_nfl_rows("snap_counts", [{
         "pfr_player_id": "pfr-123", "player": "Example Receiver", "position": "WR",
