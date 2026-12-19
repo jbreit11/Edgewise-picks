@@ -191,6 +191,15 @@ class BacktestGroupSummary(BaseModel):
     roi_percent: float
 
 
+class TierStakeSummary(BaseModel):
+    tier: Tier
+    stake_per_bet: float
+    total_staked: float
+    net_profit: float
+    roi_percent: float
+    win_rate_percent: float
+
+
 class StraightBacktestSummary(BaseModel):
     market_type: MarketType | None
     sport: str | None
