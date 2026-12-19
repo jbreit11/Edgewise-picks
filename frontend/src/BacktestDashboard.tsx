@@ -4,7 +4,7 @@ type Group = { name: string; bets_tested: number; wins: number; losses: number; 
 type TierResult = { tier: 'Lean'|'Strong'|'Elite'; stake_per_bet: number; total_staked: number; net_profit: number; roi_percent: number; win_rate_percent: number };
 type BacktestResult = {
   start_date: string; end_date: string; bets_tested: number; wins: number; losses: number; pushes: number;
-  win_rate_percent: number; total_staked: number; net_profit: number; roi_percent: number;
+  win_rate_percent: number; win_rate_95_ci_low_percent: number; win_rate_95_ci_high_percent: number; total_staked: number; net_profit: number; roi_percent: number;
   odds_band_breakdown: Array<{odds_band:string; bets_tested:number; wins:number; losses:number; pushes:number; win_rate_percent:number; net_profit:number; roi_percent:number}>;
   sport_breakdown: Group[]; league_breakdown: Group[]; market_breakdown: Group[]; bookmaker_breakdown: Group[];
   tier_stake_breakdown: TierResult[]; data_note: string;
@@ -59,7 +59,7 @@ export default function BacktestDashboard() {
     </section>
     {result&&<>
       <section className="stats"><article><small>BETS TESTED</small><strong>{result.bets_tested.toLocaleString()}</strong></article><article><small>WIN RATE</small><strong>{result.win_rate_percent.toFixed(1)}%</strong></article><article><small>NET PROFIT</small><strong className={result.net_profit>=0?'positive':'negative'}>{money(result.net_profit)}</strong></article></section>
-      <section className="panel"><h2>Overall results</h2><div className="tablewrap"><table><tbody><tr><th>Record (W-L-P)</th><td>{result.wins}-{result.losses}-{result.pushes}</td></tr><tr><th>Total staked</th><td>{money(result.total_staked)}</td></tr><tr><th>ROI</th><td>{result.roi_percent.toFixed(2)}%</td></tr><tr><th>Date range</th><td>{result.start_date} to {result.end_date}</td></tr></tbody></table></div><p className="muted smallnote">{result.data_note}</p></section>
+      <section className="panel"><h2>Overall results</h2><div className="tablewrap"><table><tbody><tr><th>Record (W-L-P)</th><td>{result.wins}-{result.losses}-{result.pushes}</td></tr><tr><th>Win-rate 95% confidence interval</th><td>{result.win_rate_95_ci_low_percent.toFixed(1)}% – {result.win_rate_95_ci_high_percent.toFixed(1)}% <span className="muted">(pushes excluded)</span></td></tr><tr><th>Total staked</th><td>{money(result.total_staked)}</td></tr><tr><th>ROI</th><td>{result.roi_percent.toFixed(2)}%</td></tr><tr><th>Date range</th><td>{result.start_date} to {result.end_date}</td></tr></tbody></table></div><p className="muted smallnote">{result.data_note}</p></section>
       <section className="panel"><h2>Fixed stake comparison</h2><p className="muted smallnote">The same historical selections are replayed at each fixed stake. Win rate stays the same; dollar profit and ROI show the stake effect.</p><div className="tablewrap"><table><thead><tr><th>Tier</th><th>Stake</th><th>Total staked</th><th>Net</th><th>ROI</th><th>Win %</th></tr></thead><tbody>{result.tier_stake_breakdown.map(row=><tr key={row.tier}><td>{row.tier}</td><td>{money(row.stake_per_bet)}</td><td>{money(row.total_staked)}</td><td className={row.net_profit>=0?'positive':'negative'}>{money(row.net_profit)}</td><td>{row.roi_percent.toFixed(2)}%</td><td>{row.win_rate_percent.toFixed(1)}%</td></tr>)}</tbody></table></div></section>
       {groups('By sport',result.sport_breakdown)}
       {groups('By league',result.league_breakdown)}
