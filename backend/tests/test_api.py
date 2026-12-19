@@ -1649,3 +1649,15 @@ def test_ncaab_stats_refresh_requires_category_and_stores_rows(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["observations_inserted"] == 1
+
+
+def test_ncaab_current_stats_and_category_discovery_routes(monkeypatch):
+    captured = []
+    def fake_json(url):
+        captured.append(url)
+        return {"categories": []}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    data_sources.ncaa_basketball_data("stats", season=2026, stat_path="team/28")
+    data_sources.ncaa_basketball_data("stat_categories")
+    assert captured[0].endswith("/stats/basketball-men/d1/current/team/28")
+    assert captured[1].endswith("/stats/basketball-men/d1")
