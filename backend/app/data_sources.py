@@ -726,7 +726,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             depth = row.get("depth_position") or row.get("depth_team") or row.get("depth")
             if depth not in (None, ""):
                 output.append({
-                    "sport": "nfl", "league": "NFL", "event_key": "",
+                    "sport": "nfl", "league": "NFL", "event_key": event_key,
                     "event_start_at": None, "entity_type": "player", "entity_id": player_id,
                     "entity_name": player_name, "metric": "depth_chart_position",
                     "value_number": None, "value_text": str(depth), "unit": "",
@@ -1300,6 +1300,10 @@ def normalize_mlb_player_stats(
             stat_values = split.get("stat") or {}
             sample_size = stat_values.get("gamesPlayed")
             split_season = str(split.get("season") or season)
+            game_info = split.get("game") or {}
+            game_pk = game_info.get("gamePk") or split.get("gamePk")
+            is_game_log = split_type.strip().casefold().replace("_", "") == "gamelog"
+            event_key = f"mlb:{game_pk}" if is_game_log and game_pk is not None else ""
             player_info = split.get("player") or {}
             player_name = (
                 split.get("playerName") or player_info.get("fullName")
@@ -1313,6 +1317,8 @@ def normalize_mlb_player_stats(
                 except (TypeError, ValueError):
                     continue
                 metric = re.sub(r"(?<!^)(?=[A-Z])", "_", source_metric).lower()
+                if metric == "strike_outs":
+                    metric = "strikeouts"
                 normalized.append({
                     "sport": "baseball",
                     "league": "MLB",
@@ -1326,12 +1332,15 @@ def normalize_mlb_player_stats(
                     "value_text": None,
                     "unit": "",
                     "source": "mlb_stats_api",
-                    "source_record_id": f"{person_id}:{split_season}:{group}:{split_type}:{metric}",
+                    "source_record_id": f"{person_id}:{event_key or split_season}:{group}:{split_type}:{metric}",
                     "observed_at": timestamp,
                     "context": {
                         "season": split_season,
                         "group": group,
                         "split": split_type,
+                        "stat_scope": "game" if event_key else "season" if split_type.casefold() == "season" else "unknown",
+                        "game_pk": str(game_pk) if game_pk is not None else None,
+                        "game_date": split.get("date"),
                         "games_played": sample_size,
                     },
                 })
