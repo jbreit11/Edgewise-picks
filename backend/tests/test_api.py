@@ -3082,7 +3082,7 @@ def test_nhl_boxscore_normalizer_emits_game_scoped_skater_and_goalie_stats():
     assert stats[("8479971", "saves")]["value_number"] == 27
     assert stats[("8478402", "points")]["event_key"] == "nhl:2026020999"
     assert stats[("8478402", "points")]["context"]["stat_scope"] == "game"
-    assert stats[("8478402", "points")]["context"]["opponent_team"] == "CHI"
+    assert stats[("8478402", "points")]["context"]["opponent_team"] == "Chicago"
     assert stats[("8478402", "points")]["context"]["home_away"] == "away"
 
 
