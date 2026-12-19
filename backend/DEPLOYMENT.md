@@ -38,3 +38,19 @@ Current adapters:
 The scoreboard endpoint returns provider identity, retrieval time, source URL, attribution flag, and the provider payload. Provider failures are surfaced as HTTP 502 rather than silently returning stale or fabricated data.
 
 Important: this is a first integration layer, not yet a full stats warehouse. Player-level endpoints, injuries, lineups, historical imports, automated refresh scheduling, and odds feeds still need separate adapters and coverage validation. Public/open data licensing must be reviewed before commercial launch. The app must not treat a scoreboard feed as a sportsbook odds feed.
+
+
+SportScore endpoints exposed by the API:
+- `GET /api/data/sportscore/match?sport=football&id=<match-id>`
+- `GET /api/data/sportscore/player?sport=basketball&slug=<player-slug>`
+- `GET /api/data/sportscore/standings?sport=football&slug=<competition-slug>`
+- `GET /api/data/sportscore/topscorers?sport=football&slug=<competition-slug>`
+- `GET /api/data/sportscore/leaders?sport=basketball&slug=nba`
+- `GET /api/data/sportscore/team-leaders?sport=basketball&slug=nba`
+- `GET /api/data/sportscore/team?sport=football&slug=<team-slug>`
+- `GET /api/data/sportscore/bracket?sport=football&slug=<competition-slug>`
+- `GET /api/data/sportscore/tracker?sport=football&id=<match-id>`
+
+SportScore documents fixtures, match details, team schedules, standings, top scorers, player profiles, basketball player leaders, team leaders, brackets and match trackers. Its free attribution tier requires a visible "Powered by SportScore" link on pages using its data and is subject to fair-use limits. The current adapter returns source attribution and retrieval time with every response. See https://sportscore.com/developers/ for current terms and schemas.
+
+The live scoreboard adapter now accepts baseball (MLB Stats API), soccer, basketball, cricket and tennis (SportScore). It does not imply that those feeds provide betting odds, complete player props, or every league worldwide.
