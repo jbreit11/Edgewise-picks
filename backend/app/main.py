@@ -1284,6 +1284,65 @@ def refresh_priority_sports_data(
         if sport == "nfl":
             result = nflverse_data(resource, season)
             observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
+            if resource == "player_stats":
+                schedule_result = nflverse_data("schedules", season)
+                today = datetime.now(timezone.utc).date()
+                recent_schedule_rows = []
+                schedule_dates = set()
+                for schedule_row in schedule_result.get("data", []):
+                    game_id_value = schedule_row.get("game_id")
+                    game_day_value = schedule_row.get("game_date") or schedule_row.get("gameday")
+                    if not game_id_value or not game_day_value:
+                        continue
+                    try:
+                        game_day = datetime.fromisoformat(str(game_day_value).replace("Z", "+00:00")).date()
+                    except ValueError:
+                        try:
+                            game_day = date.fromisoformat(str(game_day_value)[:10])
+                        except ValueError:
+                            continue
+                    if today - timedelta(days=14) <= game_day <= today:
+                        recent_schedule_rows.append((str(game_id_value), game_day, {
+                            str(schedule_row.get("away_team") or "").upper(),
+                            str(schedule_row.get("home_team") or "").upper(),
+                        }))
+                        schedule_dates.add(game_day.isoformat())
+                espn_events_by_date = {}
+                for game_day in sorted(schedule_dates):
+                    try:
+                        espn_result = espn_league_scoreboard("football", "nfl", game_day)
+                    except ProviderError:
+                        continue
+                    for espn_event in (espn_result["data"].get("events") or []):
+                        competition = (espn_event.get("competitions") or [{}])[0]
+                        event_teams = {
+                            str((item.get("team") or {}).get("abbreviation") or "").upper()
+                            for item in (competition.get("competitors") or [])
+                        } - {""}
+                        event_id = espn_event.get("id")
+                        if event_id and len(event_teams) == 2:
+                            espn_events_by_date.setdefault(game_day, []).append((str(event_id), event_teams))
+                nfl_event_aliases = {}
+                for game_id_value, game_day, game_teams in recent_schedule_rows:
+                    if len(game_teams) != 2:
+                        continue
+                    matches = [
+                        event_id for event_id, event_teams in espn_events_by_date.get(game_day.isoformat(), [])
+                        if event_teams == game_teams
+                    ]
+                    if len(matches) == 1:
+                        nfl_event_aliases[f"nfl:{game_id_value}"] = f"espn:football:NFL:{matches[0]}"
+                aliased_observations = []
+                for observation in observations:
+                    alias = nfl_event_aliases.get(observation.get("event_key"))
+                    if not alias:
+                        continue
+                    aliased = dict(observation)
+                    aliased["event_key"] = alias
+                    aliased["source_record_id"] = f"{observation['source_record_id']}:espn:{alias.rsplit(':', 1)[-1]}"
+                    aliased["context"] = {**(observation.get("context") or {}), "event_key_alias_of": observation["event_key"]}
+                    aliased_observations.append(aliased)
+                observations.extend(aliased_observations)
         elif sport == "ncaab":
             if resource not in {"scoreboard", "stats"}:
                 raise ValueError("NCAAB refresh currently supports scoreboard and stats.")
