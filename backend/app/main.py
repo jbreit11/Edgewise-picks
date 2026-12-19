@@ -1087,9 +1087,39 @@ def get_player_prop_baseline(
             "hit_rate_under": round(under / len(sample) * 100, 1) if line is not None else None,
             "push_rate": round(pushes / len(sample) * 100, 1) if line is not None else None,
         }
+    recent_five = values[:5]
+    previous_five = values[5:10]
+    variance = (sum((value - (sum(values) / len(values))) ** 2 for value in values) / (len(values) - 1)) if len(values) > 1 else None
+    volatility = variance ** 0.5 if variance is not None else None
+    recent_over_streak = 0
+    if line is not None:
+        for value in values:
+            if value <= line:
+                break
+            recent_over_streak += 1
+    trend = None
+    if recent_five and previous_five:
+        recent_average = sum(recent_five) / len(recent_five)
+        previous_average = sum(previous_five) / len(previous_five)
+        trend = {
+            "recent_5_average": round(recent_average, 3),
+            "previous_5_average": round(previous_average, 3),
+            "difference": round(recent_average - previous_average, 3),
+            "direction": "up" if recent_average > previous_average else "down" if recent_average < previous_average else "flat",
+            "comparison_games": len(recent_five) + len(previous_five),
+        }
     return {
         "player_id": player_id, "sport": sport.strip().lower(), "metric": metric.strip().lower(),
-        "line": line, "games_available": len(values), "games": [
+        "line": line, "games_available": len(values),
+        "consistency": {
+            "sample_games": len(values),
+            "sample_standard_deviation": round(volatility, 3) if volatility is not None else None,
+            "coefficient_of_variation_pct": round(volatility / (sum(values) / len(values)) * 100, 1) if volatility is not None and sum(values) != 0 else None,
+            "current_over_streak": recent_over_streak if line is not None else None,
+            "note": "Variation and streak describe this sample only; they do not imply future performance."
+        },
+        "recent_trend": trend,
+        "games": [
             {"event_key": row.event_key, "value": row.value_number, "observed_at": as_utc(row.observed_at).isoformat(),
              "game_date": (row.context or {}).get("game_date") or (row.context or {}).get("game_date_utc"),
              "source": row.source}
