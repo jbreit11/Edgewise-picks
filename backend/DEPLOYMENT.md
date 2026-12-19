@@ -98,3 +98,6 @@ This is a storage and ingestion foundation, not an automated feed yet. Provider 
 - `GET /api/data/mlb/player/{person_id}/stats?season=2026&group=hitting&stats=season` retrieves official MLB hitting, pitching or fielding stats. Supported splits are season, game log and year-by-year.
 - `GET /api/data/mlb/team/{team_id}/roster?season=2026&roster_type=active` retrieves the team's active, 40-man or non-roster list.
 - These endpoints return source URLs, retrieval timestamps and raw official API data. They are MLB-only and are not yet automatically normalized into the observation store; the next integration step is mapping stable player/team IDs and selected metrics into observations.
+
+
+MLB player-stat responses now also include `normalized_observations`: numeric season/game-log metrics are mapped into the shared Edgewise player-observation shape with player ID, season, split, sample-size context, source record ID and retrieval timestamp. This allows the response's normalized rows to be sent to `/api/data/observations/import` without hand-renaming every statistic. Non-numeric labels are deliberately excluded. This is the first provider-specific normalization adapter; equivalent mappings are still needed for other sports and providers.
