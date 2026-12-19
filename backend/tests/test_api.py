@@ -1551,3 +1551,16 @@ def test_matchup_analysis_will_not_rank_with_insufficient_history():
     assert response.status_code == 200
     assert response.json()["eligible_for_pick_ranking"] is False
     assert response.json()["status"] == "insufficient_history_or_market_prices"
+
+
+def test_nfl_roster_rows_normalize_public_player_context():
+    rows = data_sources.normalize_nfl_rows("rosters", [{
+        "gsis_id": "player-9", "player_display_name": "Test Running Back",
+        "team": "CHI", "position": "RB", "status": "ACT",
+        "jersey_number": "29", "season": "2026",
+    }], observed_at="2026-12-19T12:00:00+00:00")
+    values = {row["metric"]: row["value_text"] for row in rows}
+    assert values["roster_position"] == "RB"
+    assert values["roster_status"] == "ACT"
+    assert values["roster_team"] == "CHI"
+    assert all(row["entity_name"] == "Test Running Back" for row in rows)
