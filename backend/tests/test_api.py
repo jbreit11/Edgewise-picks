@@ -3797,8 +3797,11 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     })
     assert response.status_code == 200
     payload = response.json()
-    assert payload["markets_returned"] == 1
-    market = payload["markets"][0]
+    assert payload["markets_returned"] == 2
+    market = next(item for item in payload["markets"] if item["market_type"] == "moneyline")
+    spread = next(item for item in payload["markets"] if item["market_type"] == "spread")
+    assert len(spread["book_no_vig_baselines"]) == 1
+    assert spread["book_no_vig_baselines"][0]["quotes_included"] == 2
     gb_best = next(item for item in market["best_prices"] if item["selection"] == "GB")
     chi_best = next(item for item in market["best_prices"] if item["selection"] == "CHI")
     assert gb_best["odds_american"] == -140
