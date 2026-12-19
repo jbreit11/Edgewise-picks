@@ -180,6 +180,17 @@ class HistoricalMarketImport(BaseModel):
     outcomes: list[HistoricalMarketOutcomeCreate] = Field(min_length=1, max_length=5000)
 
 
+class BacktestGroupSummary(BaseModel):
+    name: str
+    bets_tested: int
+    wins: int
+    losses: int
+    pushes: int
+    win_rate_percent: float
+    net_profit: float
+    roi_percent: float
+
+
 class StraightBacktestSummary(BaseModel):
     market_type: MarketType | None
     sport: str | None
@@ -197,4 +208,8 @@ class StraightBacktestSummary(BaseModel):
     net_profit: float
     roi_percent: float
     odds_band_breakdown: list[OddsBandSummary]
+    sport_breakdown: list[BacktestGroupSummary]
+    league_breakdown: list[BacktestGroupSummary]
+    market_breakdown: list[BacktestGroupSummary]
+    bookmaker_breakdown: list[BacktestGroupSummary]
     data_note: str
