@@ -2,16 +2,16 @@ import { useMemo, useState } from 'react';
 
 type Segment = {
   sport: string; league: string; market_type: string; market_name: string; bookmaker: string;
-  bets_tested: number; wins: number; losses: number; pushes: number;
+  bets_tested: number; unique_events_tested: number; training_unique_events: number; holdout_unique_events: number; wins: number; losses: number; pushes: number;
   win_rate_percent: number; net_profit: number; roi_percent: number;
   sample_gate_passed: boolean; screening_status: string;
   training: { bets_tested: number; settled_bets: number; win_rate_percent: number; net_profit: number; roi_percent: number; first_event: string | null; last_event: string | null };
   holdout: { bets_tested: number; settled_bets: number; win_rate_percent: number; net_profit: number; roi_percent: number; first_event: string | null; last_event: string | null };
-  holdout_minimum_settled_bets: number; holdout_gate_passed: boolean;
+  holdout_minimum_unique_events: number; holdout_gate_passed: boolean;
   validation_status: string; candidate_for_replication: boolean;
 };
 type ScanResult = {
-  closing_line_rows_scanned: number; pre_event_snapshot_rows_scanned: number; price_basis_filter: string; segments_found: number; minimum_settled_bets: number;
+  closing_line_rows_scanned: number; pre_event_snapshot_rows_scanned: number; price_basis_filter: string; segments_found: number; minimum_unique_events: number;
   flat_stake: number; training_fraction: number; holdout_fraction: number;
   segments: Segment[]; warning: string;
 };
@@ -65,7 +65,7 @@ export default function EdgeLab() {
         </select></label>
       </div>
       <div className="two">
-        <label>Minimum settled bets<select value={minBets} onChange={e => setMinBets(e.target.value)}><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option><option value="1000">1,000</option></select></label>
+        <label>Minimum unique games/events<select value={minBets} onChange={e => setMinBets(e.target.value)}><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option><option value="1000">1,000</option></select></label>
         <label>Start date (optional)<input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}/></label>
       </div>
       <label>End date (optional)<input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}/></label>
@@ -91,7 +91,7 @@ export default function EdgeLab() {
           <td className={item.roi_percent >= 0 ? 'positive' : 'negative'}>{pct(item.roi_percent)}</td>
           <td className={item.training.roi_percent >= 0 ? 'positive' : 'negative'}>{pct(item.training.roi_percent)}<br/><small>{item.training.settled_bets} settled</small></td>
           <td className={item.holdout.roi_percent >= 0 ? 'positive' : 'negative'}>{pct(item.holdout.roi_percent)}<br/><small>{item.holdout.settled_bets} settled</small></td>
-          <td>{item.holdout.settled_bets}/{item.holdout_minimum_settled_bets}<br/><small>{dateLabel(item.holdout.first_event)}–{dateLabel(item.holdout.last_event)}</small></td>
+          <td>{item.holdout_unique_events}/{item.holdout_minimum_unique_events} games<br/><small>{item.holdout.settled_bets} settled bets · {dateLabel(item.holdout.first_event)}–{dateLabel(item.holdout.last_event)}</small></td>
           <td>{item.candidate_for_replication ? <span className="positive">Replicate next</span> : item.validation_status === 'failed_holdout' ? <span className="negative">Failed holdout</span> : <span className="muted">More data needed</span>}</td>
         </tr>)}
       </tbody></table></div> : <p className="muted">No segments match the selected filters and display rules.</p>}
