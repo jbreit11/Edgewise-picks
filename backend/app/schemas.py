@@ -263,3 +263,52 @@ class ClosingLineValueSummary(BaseModel):
     entry_implied_probability_percent: float
     closing_snapshots: list[dict]
     note: str
+
+
+
+class DataObservationCreate(BaseModel):
+    sport: str = Field(min_length=2, max_length=80)
+    league: str = Field(default="", max_length=100)
+    event_key: str = Field(default="", max_length=180)
+    event_start_at: datetime | None = None
+    entity_type: Literal["event", "team", "player", "venue"] 
+    entity_id: str = Field(min_length=1, max_length=180)
+    entity_name: str = Field(default="", max_length=180)
+    metric: str = Field(min_length=1, max_length=120)
+    value_number: float | None = None
+    value_text: str | None = Field(default=None, max_length=500)
+    unit: str = Field(default="", max_length=40)
+    source: str = Field(min_length=1, max_length=100)
+    source_record_id: str = Field(default="", max_length=180)
+    observed_at: datetime
+    context: dict = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_a_value(self):
+        if self.value_number is None and self.value_text is None:
+            raise ValueError("Each observation must include value_number or value_text.")
+        return self
+
+
+class DataObservationImport(BaseModel):
+    observations: list[DataObservationCreate] = Field(min_length=1, max_length=5000)
+
+
+class DataObservationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    sport: str
+    league: str
+    event_key: str
+    event_start_at: datetime | None
+    entity_type: str
+    entity_id: str
+    entity_name: str
+    metric: str
+    value_number: float | None
+    value_text: str | None
+    unit: str
+    source: str
+    source_record_id: str
+    observed_at: datetime
+    context: dict
