@@ -2337,3 +2337,46 @@ def test_player_observation_search_groups_latest_metric_values_by_player():
 def test_player_observation_search_requires_two_characters():
     response = client.get("/api/data/players", params={"q": "a"})
     assert response.status_code == 422
+
+
+def test_league_edge_scan_can_filter_player_prop_by_player_name():
+    db = TestingSessionLocal()
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db.add_all([
+        HistoricalMarketOutcome(
+            event_key="prop-game-1", sport="basketball", league="NBA",
+            event_start_at=start, market_type="player_prop", market_name="player_points",
+            selection="Jordan Example over 20.5", line_value=20.5, odds_american=-110,
+            result="win", bookmaker="TestBook", is_closing_line=True,
+        ),
+        HistoricalMarketOutcome(
+            event_key="prop-game-2", sport="basketball", league="NBA",
+            event_start_at=start + timedelta(days=1), market_type="player_prop", market_name="player_rebounds",
+            selection="Casey Sample over 7.5", line_value=7.5, odds_american=-110,
+            result="loss", bookmaker="TestBook", is_closing_line=True,
+        ),
+        HistoricalMarketOutcome(
+            event_key="prop-game-3", sport="basketball", league="NBA",
+            event_start_at=start + timedelta(days=2), market_type="moneyline", market_name="moneyline",
+            selection="Jordan Example team", line_value=None, odds_american=120,
+            result="win", bookmaker="TestBook", is_closing_line=True,
+        ),
+    ])
+    db.commit()
+    db.close()
+    response = client.get("/api/backtest/league-edge-scan", params={
+        "market_type": "player_prop", "player_query": "Jordan",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["player_query"] == "Jordan"
+    assert data["closing_line_rows_scanned"] == 1
+    assert data["segments_found"] == 1
+    assert data["segments"][0]["market_type"] == "player_prop"
+
+
+def test_league_edge_scan_rejects_player_filter_for_non_prop_market():
+    response = client.get("/api/backtest/league-edge-scan", params={
+        "market_type": "moneyline", "player_query": "Jordan",
+    })
+    assert response.status_code == 422
