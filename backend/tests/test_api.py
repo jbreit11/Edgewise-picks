@@ -3810,7 +3810,7 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     wr = next(item for item in defense["positions"] if item["position"] == "WR")
     te = next(item for item in defense["positions"] if item["position"] == "TE")
     assert wr["production_allowed"]["receiving_yards"]["games"] == 6
-    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 55
+    assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == pytest.approx(325 / 6)
     # Opaque event IDs sort the opposite way from actual kickoff dates here.
     # The oldest 100-yard game must fall outside the five-game window.
     assert wr["production_allowed"]["receiving_yards"]["last_5_average"] == 45
