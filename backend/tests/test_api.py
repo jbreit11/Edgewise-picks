@@ -522,3 +522,19 @@ def test_pick_odds_snapshot_cannot_be_recorded_after_event_start():
         "snapshot_type": "closing", "observed_at": future_time(hours=3),
     })
     assert response.status_code == 400
+
+
+
+def test_pick_odds_snapshot_history_is_returned_in_time_order():
+    created = client.post("/api/picks", json=sample_pick())
+    pick_id = created.json()["id"]
+    for hours, odds, kind in [(1, -105, "opening"), (2, -115, "update"), (3, -120, "closing")]:
+        response = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
+            "bookmaker": "Book A", "source": "manual", "odds_american": odds,
+            "snapshot_type": kind, "observed_at": future_time(hours=hours),
+        })
+        assert response.status_code == 201
+    history = client.get(f"/api/picks/{pick_id}/odds-snapshots")
+    assert history.status_code == 200
+    assert [item["snapshot_type"] for item in history.json()] == ["opening", "update", "closing"]
+    assert [item["odds_american"] for item in history.json()] == [-105, -115, -120]
