@@ -43,6 +43,10 @@ def future_time(hours=2):
     return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
 
 
+def past_time(minutes=1):
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+
 def sample_pick(**overrides):
     data = {
         "event": "Home vs Away",
@@ -643,7 +647,7 @@ def test_pick_odds_snapshots_calculate_price_clv_only_on_same_line():
     snapshot = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
         "bookmaker": "Book A", "source": "manual",
         "odds_american": -120, "line_value": -3.5,
-        "snapshot_type": "closing", "observed_at": future_time(hours=1),
+        "snapshot_type": "closing", "observed_at": past_time(),
     })
     assert snapshot.status_code == 201
     clv = client.get(f"/api/picks/{pick_id}/clv")
@@ -658,7 +662,7 @@ def test_pick_clv_does_not_compare_different_spread_lines():
     pick_id = created.json()["id"]
     snapshot = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
         "bookmaker": "Book A", "odds_american": -110, "line_value": -4.5,
-        "snapshot_type": "closing", "observed_at": future_time(hours=1),
+        "snapshot_type": "closing", "observed_at": past_time(),
     })
     assert snapshot.status_code == 201
     item = client.get(f"/api/picks/{pick_id}/clv").json()["closing_snapshots"][0]
@@ -3930,3 +3934,15 @@ def test_odds_quality_reports_bookmaker_market_freshness_and_event_coverage():
     assert fresh["events_covered"] == 2
     assert fresh["quotes_stored"] == 2
     assert stale["freshness"] == "stale"
+
+ 
+def test_pick_odds_snapshot_rejects_future_observation_timestamp():
+    created = client.post("/api/picks", json=sample_pick(event_start_at=future_time(hours=4)))
+    assert created.status_code == 201
+    pick_id = created.json()["id"]
+    response = client.post(f"/api/picks/{pick_id}/odds-snapshots", json={
+        "bookmaker": "Book A", "odds_american": -115,
+        "snapshot_type": "update", "observed_at": future_time(hours=1),
+    })
+    assert response.status_code == 400
+    assert "future" in response.json()["detail"].lower()
