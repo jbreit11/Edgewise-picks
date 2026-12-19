@@ -236,6 +236,8 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
     teams.sort(key=lambda item: item["elo"], reverse=True)
     return {
         "games_included": len(completed),
+        "draws": sum(1 for _, _, home, away in completed if home.value_number == away.value_number),
+        "draw_rate_percent": round(sum(1 for _, _, home, away in completed if home.value_number == away.value_number) / len(completed) * 100, 2) if completed else 0.0,
         "teams_rated": len(teams),
         "first_game_at": completed[0][0].isoformat() if completed else None,
         "latest_game_at": completed[-1][0].isoformat() if completed else None,
@@ -358,6 +360,7 @@ def analyze_matchup(
     away_team_id: str = Query(min_length=1, max_length=180),
     home_odds_american: int | None = Query(default=None),
     away_odds_american: int | None = Query(default=None),
+    draw_odds_american: int | None = Query(default=None, description="Required with both team prices for a three-way soccer market."),
     event_start_at: datetime = Query(description="Scheduled start time; model history is cut off strictly before this event."),
     minimum_games: int = Query(default=5, ge=1, le=30),
     db: Session = Depends(get_db),
@@ -365,7 +368,7 @@ def analyze_matchup(
     """Estimate a pregame Elo baseline without allowing future or target-game results into ratings."""
     if home_team_id == away_team_id:
         raise HTTPException(status_code=400, detail="Home and away teams must be different.")
-    for odds in (home_odds_american, away_odds_american):
+    for odds in (home_odds_american, away_odds_american, draw_odds_american):
         if odds is not None and (odds == 0 or abs(odds) < 100 or abs(odds) > 100000):
             raise HTTPException(status_code=400, detail="American odds must be at least +100 or -100.")
     query = select(DataObservation).where(
@@ -388,23 +391,28 @@ def analyze_matchup(
     home_games = home["games_played"] if home else 0
     away_games = away["games_played"] if away else 0
     home_advantage = 55.0
-    home_probability = 1 / (1 + 10 ** ((away_elo - (home_elo + home_advantage)) / 400))
-    away_probability = 1 - home_probability
+    home_share = 1 / (1 + 10 ** ((away_elo - (home_elo + home_advantage)) / 400))
+    draw_probability = rating_data["draw_rate_percent"] / 100 if sport == "soccer" else 0.0
+    home_probability = home_share * (1 - draw_probability)
+    away_probability = (1 - home_share) * (1 - draw_probability)
     market = None
     edge = None
-    if home_odds_american is not None and away_odds_american is not None:
+    if home_odds_american is not None and away_odds_american is not None and (sport != "soccer" or draw_odds_american is not None):
         def implied(odds):
             return 100 / (odds + 100) if odds > 0 else abs(odds) / (abs(odds) + 100)
         raw_home, raw_away = implied(home_odds_american), implied(away_odds_american)
-        total = raw_home + raw_away
+        raw_draw = implied(draw_odds_american) if sport == "soccer" else 0.0
+        total = raw_home + raw_away + raw_draw
         market = {
             "home_no_vig_probability_percent": round(raw_home / total * 100, 2),
             "away_no_vig_probability_percent": round(raw_away / total * 100, 2),
+            "draw_no_vig_probability_percent": round(raw_draw / total * 100, 2) if sport == "soccer" else None,
             "overround_percent": round((total - 1) * 100, 2),
         }
         edge = {
             "home_percentage_points": round(home_probability * 100 - raw_home / total * 100, 2),
             "away_percentage_points": round(away_probability * 100 - raw_away / total * 100, 2),
+            "draw_percentage_points": round(draw_probability * 100 - raw_draw / total * 100, 2) if sport == "soccer" else None,
         }
     enough_history = home_games >= minimum_games and away_games >= minimum_games
     return {
@@ -414,6 +422,8 @@ def analyze_matchup(
                       "model_win_probability_percent": round(home_probability * 100, 2)},
         "away_team": {"team_id": away_team_id, "elo": round(away_elo, 1), "games_played": away_games,
                       "model_win_probability_percent": round(away_probability * 100, 2)},
+        "draw_probability_percent": round(draw_probability * 100, 2) if sport == "soccer" else None,
+        "historical_draw_rate_percent": rating_data["draw_rate_percent"] if sport == "soccer" else None,
         "home_advantage_elo_points": home_advantage,
         "event_start_at": as_utc(event_start_at).isoformat(),
         "ratings_as_of": rating_data["ratings_as_of"],
