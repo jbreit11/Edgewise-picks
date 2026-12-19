@@ -2607,3 +2607,55 @@ def test_settle_market_history_treats_soccer_draw_as_third_outcome(monkeypatch, 
     outcome = db.query(HistoricalMarketOutcome).filter_by(event_key=event_key).one()
     assert outcome.result == expected
     db.close()
+
+
+def test_settle_market_history_soccer_draw_loses_home_and_away_three_way_prices(monkeypatch):
+    from app.models import DataObservation, HistoricalMarketOutcome, MarketOddsSnapshot
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    start = datetime.now(timezone.utc) - timedelta(days=1)
+    event_key = "espn:soccer:eng.1:three-way-tie"
+    db = TestingSessionLocal()
+    common = {
+        "event_key": event_key, "sport": "soccer", "league": "eng.1",
+        "event_start_at": start, "market_type": "moneyline", "market_name": "Moneyline",
+        "line_value": None, "bookmaker": "TestBook", "source": "test",
+        "snapshot_type": "update",
+    }
+    db.add_all([
+        MarketOddsSnapshot(**common, selection="Home FC", odds_american=125,
+                           source_record_id="three-way-home", observed_at=start - timedelta(hours=2)),
+        MarketOddsSnapshot(**common, selection="Away FC", odds_american=210,
+                           source_record_id="three-way-away", observed_at=start - timedelta(hours=2)),
+        DataObservation(
+            sport="soccer", league="eng.1", event_key=event_key, event_start_at=start,
+            entity_type="event", entity_id="three-way-tie", entity_name="Home FC vs Away FC",
+            metric="game_status", value_text="Final", source="test",
+            source_record_id="three-way-status", observed_at=start + timedelta(hours=3), context={},
+        ),
+        DataObservation(
+            sport="soccer", league="eng.1", event_key=event_key, event_start_at=start,
+            entity_type="team", entity_id="HOME", entity_name="Home FC",
+            metric="home_score", value_number=1, source="test",
+            source_record_id="three-way-home-score", observed_at=start + timedelta(hours=3), context={},
+        ),
+        DataObservation(
+            sport="soccer", league="eng.1", event_key=event_key, event_start_at=start,
+            entity_type="team", entity_id="AWAY", entity_name="Away FC",
+            metric="away_score", value_number=1, source="test",
+            source_record_id="three-way-away-score", observed_at=start + timedelta(hours=3), context={},
+        ),
+    ])
+    db.commit()
+    db.close()
+    response = client.post(
+        "/api/data/settle-market-history",
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    db = TestingSessionLocal()
+    results = {
+        row.selection: row.result
+        for row in db.query(HistoricalMarketOutcome).filter_by(event_key=event_key).all()
+    }
+    assert results == {"Home FC": "loss", "Away FC": "loss"}
+    db.close()
