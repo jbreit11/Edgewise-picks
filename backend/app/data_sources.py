@@ -197,7 +197,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
     for row_index, row in enumerate(rows):
         season = row.get("season") or ""
         week = row.get("week") or ""
-        game_id = row.get("game_id") or row.get("game_id") or ""
+        game_id = row.get("game_id") or ""
         if resource == "schedules":
             game_id = str(game_id or f"{season}:{week}:{row.get('away_team')}:{row.get('home_team')}")
             event_key = f"nfl:{game_id}"
@@ -238,7 +238,19 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
         player_name = str(row.get("full_name") or row.get("player_name") or row.get("player_display_name") or "")
         team = row.get("team") or row.get("recent_team") or ""
         base_context = {"season": season, "week": week, "team": team, "position": row.get("position")}
-        if resource == "injuries":
+        if resource == "rosters":
+            for field in ("position", "status", "jersey_number", "team"):
+                value = row.get(field)
+                if value not in (None, ""):
+                    output.append({
+                        "sport": "nfl", "league": "NFL", "event_key": "",
+                        "event_start_at": None, "entity_type": "player", "entity_id": player_id,
+                        "entity_name": player_name, "metric": f"roster_{field}",
+                        "value_number": None, "value_text": str(value), "unit": "",
+                        "source": "nflverse", "source_record_id": f"{player_id}:{season}:{field}",
+                        "observed_at": timestamp, "context": base_context,
+                    })
+        elif resource == "injuries":
             for field in ("report_status", "practice_status", "game_status", "injury_type", "body_part"):
                 value = row.get(field)
                 if value not in (None, ""):
