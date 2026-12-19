@@ -1778,3 +1778,46 @@ def test_espn_odds_refresh_requires_secret(monkeypatch):
     monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
     response = client.post("/api/data/espn/nhl/odds/401999999/refresh")
     assert response.status_code == 503
+
+
+def test_batch_espn_odds_refresh_skips_completed_and_stores_upcoming(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "espn_scoreboard", lambda sport, date_value: {
+        "data": {"events": [
+            {"id": "401111111", "date": "2026-12-20T18:00:00Z",
+             "status": {"type": {"completed": False}},
+             "competitions": [{"competitors": [
+                 {"homeAway": "home", "team": {"abbreviation": "GB"}},
+                 {"homeAway": "away", "team": {"abbreviation": "CHI"}},
+             ]}]},
+            {"id": "401111112", "date": "2026-12-19T18:00:00Z",
+             "status": {"type": {"completed": True}},
+             "competitions": [{"competitors": []}]},
+        ]}
+    })
+    monkeypatch.setattr(main_module, "espn_event_odds", lambda sport, event_id: {
+        "provider": "espn_public_data", "source_url": "https://example.test/odds",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "data": {"items": [{
+            "provider": {"name": "DraftKings"},
+            "homeTeamOdds": {"moneyLine": -145},
+            "awayTeamOdds": {"moneyLine": 125},
+        }]},
+    })
+    response = client.post(
+        "/api/data/espn/nfl/odds/refresh",
+        params={"date": "2026-12-19", "max_events": 10},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["events_seen"] == 2
+    assert result["events_checked"] == 1
+    assert result["quotes_inserted"] == 2
+    assert result["events_with_odds"] == 1
+
+
+def test_batch_espn_odds_refresh_requires_import_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post("/api/data/espn/ncaab/odds/refresh")
+    assert response.status_code == 503
