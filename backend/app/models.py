@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, JSON, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -98,3 +98,30 @@ class PickOddsSnapshot(Base):
     line_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     snapshot_type: Mapped[str] = mapped_column(String(20), default="update", nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+
+class DataObservation(Base):
+    """Normalized, source-attributed observation used by future prediction features."""
+    __tablename__ = "data_observations"
+    __table_args__ = (
+        Index("ix_observation_lookup", "sport", "entity_type", "entity_id", "metric", "observed_at"),
+        Index("ix_observation_event", "event_key", "event_start_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    sport: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    league: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    event_key: Mapped[str] = mapped_column(String(180), default="", index=True, nullable=False)
+    event_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    entity_type: Mapped[str] = mapped_column(String(30), index=True, nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    entity_name: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    metric: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    value_number: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    unit: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    source: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    context: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
