@@ -256,3 +256,59 @@ def test_historical_favorites_parlay_backtest_calculates_win_rate_and_roi(monkey
     assert data["win_rate_percent"] == 33.33
     assert data["total_staked"] == 30
     assert data["net_profit"] < 0
+
+
+def test_historical_import_skips_duplicate_rows(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    row = {
+        "event_key": "repeat-game",
+        "sport": "Hockey",
+        "league": "Test League",
+        "event_start_at": "2024-02-01T18:00:00Z",
+        "selection": "Favorite",
+        "odds_american": -180,
+        "result": "win",
+        "bookmaker": "Book A",
+        "is_closing_line": True,
+    }
+    response = client.post(
+        "/api/backtest/historical/import",
+        json={"outcomes": [row, row]},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 201
+    assert response.json() == {"imported": 1, "skipped_duplicates": 1}
+
+
+def test_backtest_does_not_mix_bookmakers(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = []
+    for event, book in [("game-a", "Book A"), ("game-b", "Book B")]:
+        rows.append({
+            "event_key": event,
+            "sport": "Hockey",
+            "league": "Test League",
+            "event_start_at": "2024-02-01T18:00:00Z",
+            "selection": event + " favorite",
+            "odds_american": -150,
+            "result": "win",
+            "bookmaker": book,
+            "is_closing_line": True,
+        })
+    imported = client.post(
+        "/api/backtest/historical/import",
+        json={"outcomes": rows},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert imported.status_code == 201
+    response = client.get(
+        "/api/backtest/moneyline-parlays",
+        params={
+            "category": "favorites",
+            "legs": 2,
+            "start_date": "2024-02-01",
+            "end_date": "2024-02-01",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["combinations_tested"] == 0
