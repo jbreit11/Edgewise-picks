@@ -2294,7 +2294,7 @@ def test_league_edge_scan_requires_positive_chronological_holdout_to_promote_can
     segment = response.json()["segments"][0]
     assert segment["training"]["bets_tested"] == 70
     assert segment["holdout"]["bets_tested"] == 30
-    assert segment["holdout_gate_passed"] is True
+    assert all(item["holdout_gate_passed"] is True for item in segments)
     assert segment["holdout"]["roi_percent"] > 0
     assert segment["average_decimal_odds"] == 2.2
     assert segment["average_implied_probability_percent"] == 45.45
