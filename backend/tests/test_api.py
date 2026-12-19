@@ -66,6 +66,84 @@ def sample_leg(event, odds, hours=2):
     }
 
 
+def test_settle_market_history_uses_latest_pregame_snapshot_and_keeps_it_out_of_verified_closing_scan(monkeypatch):
+    from app.models import DataObservation, HistoricalMarketOutcome, MarketOddsSnapshot
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    start = datetime.now(timezone.utc) - timedelta(days=2)
+    db = TestingSessionLocal()
+    event_key = "espn:nfl:test-settle"
+    db.add_all([
+        MarketOddsSnapshot(
+            event_key=event_key, sport="nfl", league="NFL", event_start_at=start,
+            market_type="moneyline", market_name="Moneyline", selection="GB",
+            line_value=None, odds_american=120, bookmaker="TestBook",
+            source="test", source_record_id="old-price", snapshot_type="update",
+            observed_at=start - timedelta(hours=5),
+        ),
+        MarketOddsSnapshot(
+            event_key=event_key, sport="nfl", league="NFL", event_start_at=start,
+            market_type="moneyline", market_name="Moneyline", selection="GB",
+            line_value=None, odds_american=110, bookmaker="TestBook",
+            source="test", source_record_id="latest-price", snapshot_type="update",
+            observed_at=start - timedelta(hours=1),
+        ),
+        DataObservation(
+            sport="nfl", league="NFL", event_key=event_key, event_start_at=start,
+            entity_type="event", entity_id="test-settle", entity_name="GB vs CHI",
+            metric="game_status", value_text="Final", source="test",
+            source_record_id="settle-status", observed_at=start + timedelta(hours=4), context={},
+        ),
+        DataObservation(
+            sport="nfl", league="NFL", event_key=event_key, event_start_at=start,
+            entity_type="team", entity_id="GB", entity_name="Green Bay",
+            metric="home_score", value_number=24, source="test",
+            source_record_id="settle-home", observed_at=start + timedelta(hours=4),
+            context={"team_abbreviation": "GB"},
+        ),
+        DataObservation(
+            sport="nfl", league="NFL", event_key=event_key, event_start_at=start,
+            entity_type="team", entity_id="CHI", entity_name="Chicago",
+            metric="away_score", value_number=17, source="test",
+            source_record_id="settle-away", observed_at=start + timedelta(hours=4),
+            context={"team_abbreviation": "CHI"},
+        ),
+    ])
+    db.commit()
+    db.close()
+
+    headers = {"X-Import-Key": "edgewise-test-key"}
+    settled = client.post("/api/data/settle-market-history", headers=headers)
+    assert settled.status_code == 200
+    assert settled.json()["outcomes_created"] == 1
+    assert settled.json()["price_basis"] == "latest_pre_event_snapshot"
+
+    db = TestingSessionLocal()
+    outcome = db.query(HistoricalMarketOutcome).one()
+    assert outcome.odds_american == 110
+    assert outcome.result == "win"
+    assert outcome.is_closing_line is False
+    assert outcome.price_basis == "latest_pre_event_snapshot"
+    db.close()
+
+    strict_scan = client.get("/api/backtest/league-edge-scan", params={"sport": "nfl", "min_bets": 10})
+    proxy_scan = client.get("/api/backtest/league-edge-scan", params={
+        "sport": "nfl", "min_bets": 10, "include_pre_event_snapshots": True,
+    })
+    assert strict_scan.json()["pre_event_snapshot_rows_scanned"] == 0
+    assert proxy_scan.json()["pre_event_snapshot_rows_scanned"] == 1
+    assert proxy_scan.json()["price_basis_filter"] == "verified_closing_and_pre_event_proxy"
+
+    rerun = client.post("/api/data/settle-market-history", headers=headers)
+    assert rerun.status_code == 200
+    assert rerun.json()["outcomes_created"] == 0
+
+
+def test_settle_market_history_requires_import_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post("/api/data/settle-market-history")
+    assert response.status_code == 503
+
+
 def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
