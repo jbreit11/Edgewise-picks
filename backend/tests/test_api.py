@@ -617,3 +617,79 @@ def test_free_scoreboard_accepts_cricket_and_tennis(monkeypatch):
     response = client.get("/api/data/scoreboard", params={"sport": "tennis"})
     assert response.status_code == 200
     assert response.json()["provider"] == "sportscore"
+
+
+
+def test_event_weather_route_returns_hourly_venue_conditions(monkeypatch):
+    expected = {
+        "provider": "open_meteo",
+        "event_date": "2026-12-21",
+        "event_hour_local": 19,
+        "data_type": "forecast",
+        "event_conditions": {"temperature_2m": 42, "wind_speed_10m": 14},
+        "attribution_required": True,
+    }
+    captured = {}
+    def fake_weather(latitude, longitude, event_date, event_hour=None):
+        captured.update({
+            "latitude": latitude,
+            "longitude": longitude,
+            "event_date": event_date,
+            "event_hour": event_hour,
+        })
+        return expected
+    monkeypatch.setattr(main_module, "event_weather", fake_weather)
+    response = client.get(
+        "/api/data/weather",
+        params={"latitude": 42.27, "longitude": -89.09, "date": "2026-12-21", "event_hour": 19},
+    )
+    assert response.status_code == 200
+    assert response.json()["provider"] == "open_meteo"
+    assert response.json()["event_conditions"]["wind_speed_10m"] == 14
+    assert captured == {
+        "latitude": 42.27,
+        "longitude": -89.09,
+        "event_date": "2026-12-21",
+        "event_hour": 19,
+    }
+
+
+def test_event_weather_rejects_invalid_coordinates_and_dates():
+    bad_coordinates = client.get(
+        "/api/data/weather",
+        params={"latitude": 100, "longitude": -89, "date": "2026-12-21"},
+    )
+    bad_date = client.get(
+        "/api/data/weather",
+        params={"latitude": 42, "longitude": -89, "date": "not-a-date"},
+    )
+    assert bad_coordinates.status_code == 422
+    assert bad_date.status_code == 422
+
+
+def test_event_weather_adapter_selects_hourly_local_conditions(monkeypatch):
+    target_date = (datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat()
+    monkeypatch.setattr(
+        data_sources,
+        "_get_json",
+        lambda url: {
+            "timezone": "America/Chicago",
+            "hourly": {
+                "time": [f"{target_date}T18:00", f"{target_date}T19:00"],
+                "temperature_2m": [40, 39],
+                "wind_speed_10m": [12, 15],
+            },
+        },
+    )
+    result = data_sources.event_weather(42.27, -89.09, target_date, 19)
+    assert result["data_type"] == "forecast"
+    assert result["event_conditions"]["temperature_2m"] == 39
+    assert result["event_conditions"]["wind_speed_10m"] == 15
+    assert result["timezone"] == "America/Chicago"
+    assert result["attribution_required"] is True
+
+
+def test_event_weather_rejects_forecast_beyond_sixteen_days(monkeypatch):
+    target_date = (datetime.now(timezone.utc).date() + timedelta(days=17)).isoformat()
+    with pytest.raises(ValueError, match="up to 16 days"):
+        data_sources.event_weather(42.27, -89.09, target_date)
