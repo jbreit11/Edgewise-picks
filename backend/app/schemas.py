@@ -293,6 +293,15 @@ class DataObservationCreate(BaseModel):
     observed_at: datetime
     context: dict = Field(default_factory=dict)
 
+    @field_validator("observed_at", "event_start_at")
+    @classmethod
+    def require_timezone_aware_observation_times(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Observation timestamps must include a timezone offset.")
+        return value.astimezone(timezone.utc)
+
     @model_validator(mode="after")
     def require_a_value(self):
         if self.value_number is None and self.value_text is None:
