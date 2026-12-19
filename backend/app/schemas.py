@@ -122,6 +122,17 @@ class HistoricalMoneylineImport(BaseModel):
     outcomes: list[HistoricalMoneylineOutcomeCreate] = Field(min_length=1, max_length=5000)
 
 
+class OddsBandSummary(BaseModel):
+    odds_band: str
+    bets_tested: int
+    wins: int
+    losses: int
+    pushes: int
+    win_rate_percent: float
+    net_profit: float
+    roi_percent: float
+
+
 class BacktestSummary(BaseModel):
     category: ParlayCategory
     legs: int = Field(ge=1, le=10)
@@ -137,7 +148,6 @@ class BacktestSummary(BaseModel):
     total_staked: float
     net_profit: float
     roi_percent: float
-    odds_band_breakdown: list[OddsBandSummary]
     data_note: str
 
 
@@ -170,17 +180,6 @@ class HistoricalMarketImport(BaseModel):
     outcomes: list[HistoricalMarketOutcomeCreate] = Field(min_length=1, max_length=5000)
 
 
-class OddsBandSummary(BaseModel):
-    odds_band: str
-    bets_tested: int
-    wins: int
-    losses: int
-    pushes: int
-    win_rate_percent: float
-    net_profit: float
-    roi_percent: float
-
-
 class StraightBacktestSummary(BaseModel):
     market_type: MarketType | None
     sport: str | None
@@ -197,4 +196,5 @@ class StraightBacktestSummary(BaseModel):
     total_staked: float
     net_profit: float
     roi_percent: float
+    odds_band_breakdown: list[OddsBandSummary]
     data_note: str
