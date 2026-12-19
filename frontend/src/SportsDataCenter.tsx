@@ -15,6 +15,7 @@ type PlayerGameLog = { event_key: string; game_date: string | null; opponent: st
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
 type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
+type FantasyBaseline = { scoring: string; games_available: number; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -179,6 +180,11 @@ export default function SportsDataCenter() {
   const [propBaselines, setPropBaselines] = useState<Record<string, PropBaseline>>({});
   const [propLoading, setPropLoading] = useState<string | null>(null);
   const [propError, setPropError] = useState('');
+  const [fantasyBaselines, setFantasyBaselines] = useState<Record<string, FantasyBaseline>>({});
+  const [fantasyScoring, setFantasyScoring] = useState('ppr');
+  const [fantasyLoading, setFantasyLoading] = useState<string | null>(null);
+  const [fantasyError, setFantasyError] = useState('');
+
 
   async function searchPlayers() {
     if (!API_BASE) { setPlayerError('The backend must be hosted before player search can run.'); return; }
@@ -209,6 +215,21 @@ export default function SportsDataCenter() {
       setPropBaselines(previous => ({...previous, [key]: data}));
     } catch (err) { setPropError(err instanceof Error ? err.message : 'Could not calculate prop baseline.'); }
     finally { setPropLoading(null); }
+  }
+
+
+  async function loadFantasyBaseline(player: PlayerProfile) {
+    if (player.sport !== 'nfl') return;
+    if (!API_BASE) { setFantasyError('The backend must be hosted before fantasy scoring can run.'); return; }
+    const key = player.player_id + ':' + fantasyScoring;
+    setFantasyLoading(key); setFantasyError('');
+    try {
+      const response = await fetch(API_BASE + '/api/data/players/' + encodeURIComponent(player.player_id) + '/fantasy-baseline?scoring=' + encodeURIComponent(fantasyScoring));
+      if (!response.ok) throw new Error('Fantasy baseline request failed (' + response.status + ').');
+      const data = await response.json();
+      setFantasyBaselines(previous => ({...previous, [key]: data}));
+    } catch (err) { setFantasyError(err instanceof Error ? err.message : 'Could not calculate fantasy baseline.'); }
+    finally { setFantasyLoading(null); }
   }
 
   async function loadDataQuality() {
@@ -308,6 +329,29 @@ export default function SportsDataCenter() {
         <div className="tablewrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Source</th><th>Updated</th></tr></thead><tbody>
           {player.metrics.map(metric => <tr key={metric.metric}><td>{metric.metric.replaceAll('_', ' ')}</td><td>{metric.value_number ?? metric.value_text ?? '—'} {metric.unit}</td><td>{metric.source}</td><td>{new Date(metric.observed_at).toLocaleString()}</td></tr>)}
         </tbody></table></div>
+
+        {player.sport === 'nfl' && player.game_count > 0 && <div className="player-prop-tool">
+          <h4>Fantasy & DFS research</h4>
+          <label>Fantasy scoring<select value={fantasyScoring} onChange={event => setFantasyScoring(event.target.value)}>
+            <option value="standard">Standard</option><option value="half_ppr">Half PPR</option><option value="ppr">Full PPR</option>
+          </select></label>
+          <button type="button" disabled={fantasyLoading === player.player_id + ':' + fantasyScoring} onClick={() => loadFantasyBaseline(player)}>
+            {fantasyLoading === player.player_id + ':' + fantasyScoring ? 'Calculating…' : 'Calculate fantasy history'}
+          </button>
+          {fantasyError && <p className="error">{fantasyError}</p>}
+          {fantasyBaselines[player.player_id + ':' + fantasyScoring] && (() => {
+            const fantasy = fantasyBaselines[player.player_id + ':' + fantasyScoring];
+            return <>
+              <div className="stats">
+                <article><small>LAST 5 FANTASY AVG</small><strong>{fantasy.last_5.average ?? '—'}</strong><small>{fantasy.last_5.games} games</small></article>
+                <article><small>LAST 10 FANTASY AVG</small><strong>{fantasy.last_10.average ?? '—'}</strong><small>{fantasy.last_10.games} games</small></article>
+                <article><small>LAST 10 MEDIAN</small><strong>{fantasy.last_10.median ?? '—'}</strong><small>Fantasy points</small></article>
+                <article><small>LAST 10 RANGE</small><strong>{fantasy.last_10.minimum ?? '—'}–{fantasy.last_10.maximum ?? '—'}</strong><small>Floor to ceiling observed</small></article>
+              </div>
+              <p className="muted smallnote">{fantasy.data_note}</p>
+            </>;
+          })()}
+        </div>}
         {player.game_count > 0 && <div className="player-prop-tool">
           <h4>Player prop research</h4>
           <div className="two">
