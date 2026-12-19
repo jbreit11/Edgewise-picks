@@ -801,3 +801,80 @@ def test_event_context_uses_weather_for_verified_open_air_venue(monkeypatch):
     assert data["weather_decision"] == "usable_as_outdoor_game_conditions"
     assert data["weather"]["provider"] == "test_weather"
     assert data["venue"]["roof_type"] == "open_air"
+
+
+
+def sample_observation(**overrides):
+    data = {
+        "sport": "Basketball",
+        "league": "NBA",
+        "event_key": "nba-2026-12-20-lal-bos",
+        "event_start_at": future_time(hours=8),
+        "entity_type": "player",
+        "entity_id": "player-23",
+        "entity_name": "Example Player",
+        "metric": "points_per_game",
+        "value_number": 27.4,
+        "value_text": None,
+        "unit": "points",
+        "source": "test_provider",
+        "source_record_id": "record-001",
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "context": {"season": "2026", "sample_size": 20},
+    }
+    data.update(overrides)
+    return data
+
+
+def test_data_observation_import_requires_configured_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post(
+        "/api/data/observations/import",
+        json={"observations": [sample_observation()]},
+    )
+    assert response.status_code == 503
+
+
+def test_data_observation_import_deduplicates_and_preserves_provenance(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    row = sample_observation()
+    response = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "test-secret"},
+        json={"observations": [row, row]},
+    )
+    assert response.status_code == 201
+    assert response.json() == {"imported": 1, "skipped_duplicates": 1}
+
+    listed = client.get(
+        "/api/data/observations",
+        params={"sport": "basketball", "entity_type": "player", "entity_id": "player-23"},
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    saved = listed.json()[0]
+    assert saved["metric"] == "points_per_game"
+    assert saved["value_number"] == 27.4
+    assert saved["source"] == "test_provider"
+    assert saved["context"]["sample_size"] == 20
+
+
+def test_data_observation_import_rejects_missing_metric_value(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    row = sample_observation(value_number=None, value_text=None)
+    response = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "test-secret"},
+        json={"observations": [row]},
+    )
+    assert response.status_code == 422
+
+
+def test_data_observation_import_rejects_invalid_secret(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    response = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "wrong-secret"},
+        json={"observations": [sample_observation()]},
+    )
+    assert response.status_code == 401
