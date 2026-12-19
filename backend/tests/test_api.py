@@ -1082,6 +1082,7 @@ def test_mlb_stats_normalizer_outputs_import_ready_player_observations():
     assert by_metric["ops"]["value_number"] == 0.901
     assert "playerName" not in by_metric
     assert by_metric["home_runs"]["entity_type"] == "player"
+    assert by_metric["home_runs"]["entity_name"] == "Example Player"
     assert by_metric["home_runs"]["source"] == "mlb_stats_api"
     assert by_metric["home_runs"]["context"]["games_played"] == 120
 
@@ -1096,7 +1097,7 @@ def test_mlb_stats_normalized_rows_can_be_imported_into_observation_store(monkey
         "event_start_at": None,
         "entity_type": "player",
         "entity_id": "660271",
-        "entity_name": "",
+        "entity_name": "Example Player",
         "metric": "home_runs",
         "value_number": 31,
         "value_text": None,
