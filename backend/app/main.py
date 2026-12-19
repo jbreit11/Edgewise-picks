@@ -423,7 +423,7 @@ def list_espn_leagues():
 def get_espn_league_scoreboard(
     sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
     league_code: str = Path(min_length=2, max_length=50),
-    date_value: str | None = Query(default=None, alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
 ):
     """Fetch ESPN scoreboard for an international or domestic league."""
     try:
@@ -438,7 +438,7 @@ def get_espn_league_scoreboard(
 def refresh_espn_league_scoreboard(
     sport_category: str = Path(pattern="^(football|basketball|hockey|baseball|soccer)$"),
     league_code: str = Path(min_length=2, max_length=50),
-    date_value: str | None = Query(default=None, alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
     x_import_key: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
