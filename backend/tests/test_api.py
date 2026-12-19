@@ -425,3 +425,31 @@ def test_straight_backtest_returns_comparison_breakdowns(monkeypatch):
     assert {item["name"]: item["bets_tested"] for item in data["bookmaker_breakdown"]} == {
         "Book A": 2, "Book B": 1
     }
+
+
+
+def test_straight_backtest_reports_fixed_tier_stake_results(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"tier-a","sport":"Basketball","league":"NBA","event_start_at":"2024-06-01T18:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Home","odds_american":-110,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"tier-b","sport":"Basketball","league":"NBA","event_start_at":"2024-06-01T19:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Away","odds_american":-110,"result":"loss","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post(
+        "/api/backtest/markets/import",
+        json={"outcomes": rows},
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert imported.status_code == 201
+    response = client.get(
+        "/api/backtest/straight-bets",
+        params={"start_date": "2024-06-01", "end_date": "2024-06-01"},
+    )
+    assert response.status_code == 200
+    tiers = {item["tier"]: item for item in response.json()["tier_stake_breakdown"]}
+    assert set(tiers) == {"Lean", "Strong", "Elite"}
+    assert tiers["Lean"]["stake_per_bet"] == 10
+    assert tiers["Lean"]["total_staked"] == 20
+    assert tiers["Lean"]["net_profit"] == -0.91
+    assert tiers["Strong"]["net_profit"] == -1.82
+    assert tiers["Elite"]["net_profit"] == -2.73
+    assert tiers["Lean"]["win_rate_percent"] == 50
