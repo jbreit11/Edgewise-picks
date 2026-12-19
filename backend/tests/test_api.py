@@ -2438,3 +2438,54 @@ def test_nhl_player_refresh_stores_normalized_player_stats(monkeypatch):
     assert saved.status_code == 200
     assert saved.json()["players_found"] == 1
     assert saved.json()["players"][0]["player_name"] == "Connor McDavid"
+
+
+def test_nhl_roster_normalizer_discovers_players_and_positions():
+    payload = {
+        "forwards": [
+            {"id": 8478402, "firstName": {"default": "Connor"}, "lastName": {"default": "McDavid"}, "positionCode": "C"},
+        ],
+        "defensemen": [
+            {"id": 8477934, "firstName": {"default": "Evan"}, "lastName": {"default": "Bouchard"}, "positionCode": "D"},
+        ],
+        "goalies": [
+            {"id": 8479971, "firstName": {"default": "Stuart"}, "lastName": {"default": "Skinner"}, "positionCode": "G"},
+        ],
+    }
+    rows = data_sources.normalize_nhl_roster(
+        payload, "edm", observed_at="2026-12-19T12:00:00+00:00"
+    )
+    players = {row["entity_id"]: row for row in rows if row["metric"] == "position"}
+    assert set(players) == {"8478402", "8477934", "847997 familiar"}
+    assert players["8478402"]["entity_name"] == "Connor McDavid"
+    assert players["8478402"]["value_text"] == "C"
+    assert players["8478402"]["context"]["team"] == "EDM"
+
+
+def test_nhl_roster_refresh_persists_searchable_roster_members(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    payload = {
+        "forwards": [
+            {"id": 8478402, "firstName": {"default": "Connor"}, "lastName": {"default": "McDavid"}, "positionCode": "C"},
+        ],
+        "defensemen": [], "goalies": [],
+    }
+    monkeypatch.setattr(
+        main_module, "nhl_data",
+        lambda resource, date_value=None, game_id=None, team=None, player_id=None: {
+            "provider": "nhl_web_api", "resource": resource, "data": payload,
+            "checked_at": "2026-12-19T12:00:00+00:00", "source_url": "https://example.test",
+        },
+    )
+    response = client.post(
+        "/api/data/pro/nhl/roster/refresh?team=EDM",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 3
+    search = client.get("/api/data/players", params={"q": "McDavid", "sport": "nhl"})
+    assert search.status_code == 200
+    assert search.json()["players_found"] == 1
+    player = search.json()["players"][0]
+    assert player["player_name"] == "Connor McDavid"
+    assert {metric["metric"] for metric in player["metrics"]} == {"roster_status", "position", "team"}
