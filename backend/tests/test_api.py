@@ -346,3 +346,17 @@ def test_straight_backtest_supports_player_props_and_moneylines(monkeypatch):
     assert props.status_code == 200 and props.json()["bets_tested"] == 2
     moneyline = client.get("/api/backtest/straight-bets", params={"start_date":"2024-03-02","end_date":"2024-03-02","market_type":"moneyline"})
     assert moneyline.status_code == 200 and moneyline.json()["bets_tested"] == 1
+
+
+def test_straight_backtest_can_filter_by_bookmaker_and_market_name(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = []
+    for book, name, result in [("Book A", "Player Points", "win"), ("Book B", "Player Points", "loss"), ("Book A", "Player Rebounds", "loss")]:
+        rows.append({"event_key":f"game-{book}-{name}","sport":"Basketball","league":"Test League","event_start_at":"2024-03-03T18:00:00Z","market_type":"player_prop","market_name":name,"selection":"Over 20.5","line_value":20.5,"odds_american":-110,"result":result,"bookmaker":book,"is_closing_line":True})
+    imported = client.post("/api/backtest/markets/import", json={"outcomes":rows}, headers={"X-Import-Key":"test-secret"})
+    assert imported.status_code == 201
+    response = client.get("/api/backtest/straight-bets", params={"start_date":"2024-03-03","end_date":"2024-03-03","market_type":"player_prop","bookmaker":"Book A","market_name":"Player Points"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["bets_tested"] == 1 and data["wins"] == 1
+    assert data["bookmaker"] == "Book A" and data["market_name"] == "Player Points"
