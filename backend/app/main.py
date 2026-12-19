@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_team_roster, scoreboard, sportscore_data
+from .data_sources import PROVIDERS, ProviderError, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, scoreboard, sportscore_data
 from .models import DataObservation, HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .venues import annotate_roof_status, find_venue
 from .schemas import (
@@ -70,6 +70,42 @@ def existing_observation_keys(db: Session, observations) -> set:
     return {(*row[:-1], as_utc(row[-1])) for row in stored}
 
 
+def persist_observations(db: Session, observations) -> tuple[int, int]:
+    """Persist normalized provider rows with consistent UTC timestamps and deduplication."""
+    rows = [row.model_dump() if hasattr(row, "model_dump") else dict(row) for row in observations]
+    existing = existing_observation_keys(db, rows)
+    seen = set(existing)
+    records = []
+    skipped = 0
+    for row in rows:
+        observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
+        event_start_at = parse_observation_datetime(row.get("event_start_at"))
+        if event_start_at is not None:
+            event_start_at = as_utc(event_start_at)
+        key = (
+            row["sport"].strip().lower(), row["entity_type"], row["entity_id"].strip(),
+            row["metric"].strip().lower(), row["source"].strip().lower(),
+            row["source_record_id"].strip(), observed_at,
+        )
+        if key in seen:
+            skipped += 1
+            continue
+        seen.add(key)
+        records.append(DataObservation(
+            sport=key[0], league=(row.get("league") or "").strip(),
+            event_key=(row.get("event_key") or "").strip(),
+            event_start_at=event_start_at, entity_type=key[1],
+            entity_id=key[2], entity_name=(row.get("entity_name") or "").strip(),
+            metric=key[3], value_number=row.get("value_number"),
+            value_text=row.get("value_text"), unit=(row.get("unit") or "").strip(),
+            source=key[4], source_record_id=key[5], observed_at=observed_at,
+            context=row.get("context") or {},
+        ))
+    db.add_all(records)
+    db.commit()
+    return len(records), skipped
+
+
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
     """95% Wilson score interval for win rate; pushes are excluded."""
     n = wins + losses
@@ -114,32 +150,8 @@ def import_data_observations(
     if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
         raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
 
-    existing = existing_observation_keys(db, payload.observations)
-    seen = set(existing)
-    records = []
-    skipped = 0
-    for row in payload.observations:
-        observed_at = as_utc(row.observed_at)
-        key = (
-            row.sport.strip().lower(), row.entity_type, row.entity_id.strip(),
-            row.metric.strip().lower(), row.source.strip().lower(),
-            row.source_record_id.strip(), observed_at,
-        )
-        if key in seen:
-            skipped += 1
-            continue
-        seen.add(key)
-        records.append(DataObservation(
-            sport=key[0], league=row.league.strip(), event_key=row.event_key.strip(),
-            event_start_at=row.event_start_at, entity_type=row.entity_type,
-            entity_id=row.entity_id.strip(), entity_name=row.entity_name.strip(),
-            metric=key[3], value_number=row.value_number, value_text=row.value_text,
-            unit=row.unit.strip(), source=key[4], source_record_id=key[5],
-            observed_at=observed_at, context=row.context,
-        ))
-    db.add_all(records)
-    db.commit()
-    return {"imported": len(records), "skipped_duplicates": skipped}
+    inserted, skipped = persist_observations(db, payload.observations)
+    return {"imported": inserted, "skipped_duplicates": skipped}
 
 
 FRESHNESS_POLICY_SECONDS = {
@@ -320,6 +332,36 @@ def get_event_weather(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/data/mlb/scoreboard/refresh")
+def refresh_mlb_scoreboard(
+    date_value: str = Query(alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Fetch MLB games and persist normalized event status and team scores."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+    try:
+        result = mlb_scoreboard(date_value)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from exc
+    observations = result.get("normalized_observations", [])
+    inserted, skipped = persist_observations(db, observations)
+    return {
+        "provider": "mlb_stats_api", "date": date_value,
+        "games_returned": result["games_returned"],
+        "observations_received": len(observations),
+        "observations_inserted": inserted,
+        "observations_already_present": skipped,
+        "fetched_at": result["checked_at"],
+    }
+
+
 @app.get("/api/data/mlb/player/{person_id}/stats")
 def get_mlb_player_stats(
     person_id: int = Path(ge=1),
@@ -355,23 +397,7 @@ def refresh_mlb_player_stats(
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     observations = result.get("normalized_observations", [])
-    existing = existing_observation_keys(db, observations)
-    inserted = 0
-    for row in observations:
-        observed_at = as_utc(parse_observation_datetime(row["observed_at"]))
-        event_start_at = parse_observation_datetime(row.get("event_start_at"))
-        key = (
-            row["sport"], row["entity_type"], row["entity_id"], row["metric"],
-            row["source"], row["source_record_id"], observed_at,
-        )
-        if key in existing:
-            continue
-        existing.add(key)
-        db.add(DataObservation(**{
-            **row, "observed_at": observed_at, "event_start_at": event_start_at,
-        }))
-        inserted += 1
-    db.commit()
+    inserted, skipped = persist_observations(db, observations)
     return {
         "provider": "mlb_stats_api",
         "person_id": person_id,
@@ -381,7 +407,7 @@ def refresh_mlb_player_stats(
         "fetched_at": result["checked_at"],
         "observations_received": len(observations),
         "observations_inserted": inserted,
-        "observations_already_present": len(observations) - inserted,
+        "observations_already_present": skipped,
         "note": "Provider data has been stored with source provenance; it is not automatically a betting recommendation.",
     }
 
@@ -419,23 +445,7 @@ def refresh_mlb_team_roster(
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     observations = result.get("normalized_observations", [])
-    existing = existing_observation_keys(db, observations)
-    inserted = 0
-    for row in observations:
-        observed_at = parse_observation_datetime(row["observed_at"])
-        event_start_at = parse_observation_datetime(row.get("event_start_at"))
-        key = (
-            row["sport"], row["entity_type"], row["entity_id"], row["metric"],
-            row["source"], row["source_record_id"], observed_at,
-        )
-        if key in existing:
-            continue
-        existing.add(key)
-        db.add(DataObservation(**{
-            **row, "observed_at": observed_at, "event_start_at": event_start_at,
-        }))
-        inserted += 1
-    db.commit()
+    inserted, skipped = persist_observations(db, observations)
     return {
         "provider": "mlb_stats_api",
         "team_id": team_id,
@@ -444,7 +454,7 @@ def refresh_mlb_team_roster(
         "fetched_at": result["checked_at"],
         "players_returned": len(result["data"].get("roster", [])),
         "observations_inserted": inserted,
-        "observations_already_present": len(observations) - inserted,
+        "observations_already_present": skipped,
     }
 
 
