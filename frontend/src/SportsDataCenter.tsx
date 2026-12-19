@@ -15,7 +15,7 @@ type PlayerGameLog = { event_key: string; game_date: string | null; opponent: st
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
 type PropBaseline = { games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
-type FantasyBaseline = { scoring: string; games_available: number; average_stat_metric_coverage_percent: number | null; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
+type FantasyBaseline = { scoring: string; games_available: number; average_stat_metric_coverage_percent: number | null; opportunity_usage: Record<string, { games_with_data: number; last_5_average: number | null; last_10_average: number | null; previous_5_average: number | null; recent_change: number | null; metric_unit: string }>; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const LEAGUES: League[] = [
@@ -349,6 +349,18 @@ export default function SportsDataCenter() {
                 <article><small>LAST 10 RANGE</small><strong>{fantasy.last_10.minimum ?? '—'}–{fantasy.last_10.maximum ?? '—'}</strong><small>Floor to ceiling observed</small></article>
                 <article><small>STAT DATA COVERAGE</small><strong>{fantasy.average_stat_metric_coverage_percent == null ? '—' : fantasy.average_stat_metric_coverage_percent + '%'}</strong><small>Average metrics observed per game</small></article>
               </div>
+              {Object.keys(fantasy.opportunity_usage || {}).length > 0 && <div className="tablewrap">
+                <h4>Opportunity & workload (historical)</h4>
+                <table><thead><tr><th>Metric</th><th>Last 5 avg</th><th>Last 10 avg</th><th>Change vs prior 5</th><th>Games</th></tr></thead><tbody>
+                  {Object.entries(fantasy.opportunity_usage).map(([metric, usage]) => <tr key={metric}>
+                    <td>{metric.replaceAll('_', ' ')}</td><td>{usage.last_5_average ?? '—'}{usage.metric_unit === 'percent' ? '%' : ''}</td>
+                    <td>{usage.last_10_average ?? '—'}{usage.metric_unit === 'percent' ? '%' : ''}</td>
+                    <td>{usage.recent_change == null ? '—' : (usage.recent_change > 0 ? '+' : '') + usage.recent_change}{usage.metric_unit === 'percent' ? ' pts' : ''}</td>
+                    <td>{usage.games_with_data}</td>
+                  </tr>)}
+                </tbody></table>
+                <p className="muted smallnote">Usage is descriptive historical volume, not a forecast. Metrics appear only when source data exists.</p>
+              </div>}
               <p className="muted smallnote">{fantasy.data_note}</p>
             </>;
           })()}
