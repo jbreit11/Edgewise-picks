@@ -1490,6 +1490,7 @@ def get_player_prop_baseline(
                     DataObservation.entity_type == "team",
                     DataObservation.source == "nflverse",
                     DataObservation.metric.in_(allowed_metrics),
+                    DataObservation.context["stat_scope"].as_string() == "game",
                     DataObservation.context["opponent_team_id"].as_string().in_(opponent_ids),
                     DataObservation.event_key.is_not(None),
                 ).order_by(DataObservation.observed_at.desc(), DataObservation.id.desc()).limit(12000)
