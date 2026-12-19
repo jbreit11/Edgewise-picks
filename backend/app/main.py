@@ -1657,7 +1657,7 @@ def settle_market_history(
                 # Season averages, career totals, and leaderboard rows are never valid substitutes.
                 if quote.line_value is None:
                     continue
-                direction_match = re.search(r"\\b(over|under)\\b", selection, re.IGNORECASE)
+                direction_match = re.search(r"\b(over|under)\b", selection, re.IGNORECASE)
                 if not direction_match:
                     continue
                 market_label = (quote.market_name or "").casefold()
