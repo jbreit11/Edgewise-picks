@@ -998,6 +998,63 @@ def compare_market_odds(
     }
 
 
+@app.get("/api/odds/movement")
+def get_odds_movement(
+    sport: str | None = None,
+    event_key: str | None = None,
+    bookmaker: str | None = None,
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """Summarize observed bookmaker price/line changes from retained quote snapshots."""
+    query = select(MarketOddsSnapshot)
+    if sport:
+        query = query.where(MarketOddsSnapshot.sport == sport.strip().lower())
+    if event_key:
+        query = query.where(MarketOddsSnapshot.event_key == event_key)
+    if bookmaker:
+        query = query.where(MarketOddsSnapshot.bookmaker == bookmaker)
+    rows = db.execute(
+        query.order_by(MarketOddsSnapshot.observed_at.desc()).limit(5000)
+    ).scalars().all()
+    groups = {}
+    for row in rows:
+        key = (row.event_key, row.market_type, row.market_name, row.selection,
+               row.bookmaker, row.line_value)
+        groups.setdefault(key, []).append(row)
+    movements = []
+    for key, quotes in groups.items():
+        ordered = sorted(quotes, key=lambda item: as_utc(item.observed_at))
+        first, latest = ordered[0], ordered[-1]
+        if len(ordered) < 2 and first.line_value == latest.line_value:
+            continue
+        movements.append({
+            "event_key": latest.event_key, "sport": latest.sport,
+            "league": latest.league, "event_start_at": as_utc(latest.event_start_at).isoformat()
+                if latest.event_start_at else None,
+            "market_type": latest.market_type, "market_name": latest.market_name,
+            "selection": latest.selection, "bookmaker": latest.bookmaker,
+            "line_value": latest.line_value, "opening_line_value": first.line_value,
+            "opening_odds_american": first.odds_american,
+            "current_odds_american": latest.odds_american,
+            "opening_observed_at": as_utc(first.observed_at).isoformat(),
+            "latest_observed_at": as_utc(latest.observed_at).isoformat(),
+            "snapshots": len(ordered),
+            "price_changed": first.odds_american != latest.odds_american,
+            "line_changed": first.line_value != latest.line_value,
+            "opening_implied_probability_percent": round(
+                american_implied_probability(first.odds_american) * 100, 2),
+            "current_implied_probability_percent": round(
+                american_implied_probability(latest.odds_american) * 100, 2),
+        })
+    movements.sort(key=lambda item: item["latest_observed_at"], reverse=True)
+    return {
+        "movements": movements[:limit],
+        "movements_returned": min(len(movements), limit),
+        "data_note": "Movement reflects only observed price changes retained by Edgewise after this history feature was deployed. It is not a complete historical opening/closing line feed; older overwritten quotes cannot be reconstructed.",
+    }
+
+
 @app.get("/api/data/quality")
 def get_data_quality(db: Session = Depends(get_db)):
     """Summarize source coverage and flag stale observations by metric family."""
