@@ -4554,6 +4554,46 @@ def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
     )
     assert "not a calibrated projection" in scenario["note"]
 
+
+def test_nfl_rushing_scenario_prefers_more_complete_opportunity_feed():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for index in range(8):
+            kickoff = base - timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "scenario-runner", "entity_name": "Scenario Runner",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:rush-scenario-game-{index}", "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            }
+            db.add(DataObservation(
+                **common, metric="rushing_yards", value_number=50 + index,
+                source_record_id=f"scenario-rush-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="rushing_attempts", value_number=12 + index,
+                source_record_id=f"scenario-rush-attempts-{index}",
+            ))
+            if index < 2:
+                db.add(DataObservation(
+                    **common, metric="carries", value_number=12 + index,
+                    source_record_id=f"scenario-carries-{index}",
+                ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/scenario-runner/prop-baseline",
+        params={"sport": "nfl", "metric": "rushing_yards"},
+    )
+    assert response.status_code == 200
+    scenario = response.json()["opportunity_scenario"]
+    assert scenario["opportunity_metric"] == "rushing_attempts"
+    assert scenario["paired_games"] == 8
+
 def test_nfl_prop_baseline_exposes_each_available_workload_signal():
     from app.models import DataObservation
 
