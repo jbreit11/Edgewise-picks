@@ -63,3 +63,14 @@ The live scoreboard adapter now accepts baseball (MLB Stats API), soccer, basket
 The endpoint uses Open-Meteo's no-key forecast API for dates from today through 16 days ahead, and its historical archive endpoint for past dates. It returns hourly temperature, apparent temperature, humidity, precipitation probability and amount, wind speed/gusts, weather code, venue timezone, and an optional event-hour slice. Coordinates must identify the actual venue; city-center or user-location weather should not be substituted for stadium conditions.
 
 Attribution must be shown wherever weather is displayed: "Weather data by Open-Meteo.com" with a link to https://open-meteo.com/. Important licensing distinction: Open-Meteo's public API is free for non-commercial use; a commercial app must obtain an appropriate commercial plan or permission. Its weather data is CC BY 4.0 and requires attribution. Confirm current terms before a commercial launch. Forecasts are not guarantees, and archived observations are not the forecast that was available before a historical game.
+
+
+## Venue roof and weather guardrails
+
+- `GET /api/data/venues/{venue_name}` returns curated roof/enclosure facts for recognized venues. Unknown venues stay explicitly unknown.
+- `GET /api/data/event-context?venue_name=Lambeau%20Field&date=2026-12-21&event_hour=19` combines venue metadata with weather only when outdoor exposure is established.
+- Fixed domes suppress outdoor weather from game-condition inputs.
+- Open-air venues use venue-coordinate weather.
+- Retractable roofs require a confirmed game-time `roof_status=open` or `roof_status=closed`. If unknown, weather is blocked from game-condition inputs rather than guessed.
+- The curated venue list is an initial set, not complete coverage. Add verified venues and aliases as coverage expands. Event-specific roof status is not yet automatically sourced; do not represent the optional query override as independently verified.
+- Retractable canopies (for example T-Mobile Park) are not treated as sealed domes; the metadata flags partial exposure separately.
