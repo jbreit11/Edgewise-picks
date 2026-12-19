@@ -106,6 +106,74 @@ def persist_observations(db: Session, observations) -> tuple[int, int]:
     return len(records), skipped
 
 
+
+def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating: float = 1500.0) -> dict:
+    """Build transparent team Elo ratings from completed, normalized event observations."""
+    latest = {}
+    for row in observations:
+        event_key = row.event_key
+        metric = row.metric.strip().lower()
+        if not event_key or metric not in {"game_status", "home_score", "away_score"}:
+            continue
+        key = (event_key, metric)
+        if key not in latest or as_utc(row.observed_at) > as_utc(latest[key].observed_at):
+            latest[key] = row
+    events = {}
+    for (event_key, metric), row in latest.items():
+        events.setdefault(event_key, {})[metric] = row
+    completed = []
+    final_states = {"final", "off", "completed", "complete", "game over", "finished"}
+    for event_key, parts in events.items():
+        status = parts.get("game_status")
+        home = parts.get("home_score")
+        away = parts.get("away_score")
+        if not status or not home or not away:
+            continue
+        state = (status.value_text or "").strip().lower()
+        if state not in final_states and not any(state.startswith(item) for item in ("final", "game over")):
+            continue
+        if home.value_number is None or away.value_number is None:
+            continue
+        if home.entity_id == away.entity_id:
+            continue
+        start = home.event_start_at or away.event_start_at or status.observed_at
+        completed.append((as_utc(start), event_key, home, away))
+    completed.sort(key=lambda item: (item[0], item[1]))
+    ratings = {}
+    names = {}
+    games_played = {}
+    for _, event_key, home, away in completed:
+        home_id, away_id = home.entity_id, away.entity_id
+        home_rating = ratings.get(home_id, starting_rating)
+        away_rating = ratings.get(away_id, starting_rating)
+        home_score, away_score = home.value_number, away.value_number
+        expected_home = 1 / (1 + 10 ** ((away_rating - home_rating) / 400))
+        actual_home = 1.0 if home_score > away_score else 0.0 if home_score < away_score else 0.5
+        margin = abs(home_score - away_score)
+        margin_multiplier = 1.0 if margin == 0 else (2.2 / (abs(home_rating - away_rating) * 0.001 + 2.2)) * __import__("math").log(margin + 1)
+        adjustment = k_factor * margin_multiplier * (actual_home - expected_home)
+        ratings[home_id] = home_rating + adjustment
+        ratings[away_id] = away_rating - adjustment
+        names[home_id] = home.entity_name or home_id
+        names[away_id] = away.entity_name or away_id
+        games_played[home_id] = games_played.get(home_id, 0) + 1
+        games_played[away_id] = games_played.get(away_id, 0) + 1
+    teams = [
+        {"team_id": team_id, "team": names.get(team_id, team_id),
+         "elo": round(rating, 1), "games_played": games_played.get(team_id, 0),
+         "rating_note": "Preseason baseline is 1500; ratings are relative to this imported completed-game sample."}
+        for team_id, rating in ratings.items()
+    ]
+    teams.sort(key=lambda item: item["elo"], reverse=True)
+    return {
+        "games_included": len(completed),
+        "teams_rated": len(teams),
+        "k_factor": k_factor,
+        "starting_rating": starting_rating,
+        "teams": teams,
+        "warning": "Exploratory Elo only. Ratings are not calibrated betting probabilities, and incomplete or biased game history can materially distort them.",
+    }
+
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
     """95% Wilson score interval for win rate; pushes are excluded."""
     n = wins + losses
@@ -169,6 +237,30 @@ FRESHNESS_POLICY_SECONDS = {
     "season_stats": 86400,
     "schedule": 86400,
 }
+
+
+
+
+@app.get("/api/analysis/team-ratings")
+def get_team_ratings(
+    sport: str = Query(pattern="^(nfl|ncaab|nhl)$"),
+    limit: int = Query(default=50000, ge=1, le=100000),
+    db: Session = Depends(get_db),
+):
+    """Return exploratory Elo ratings derived from the normalized completed-game store."""
+    observations = db.execute(
+        select(DataObservation)
+        .where(
+            DataObservation.sport == sport,
+            DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
+        )
+        .order_by(DataObservation.observed_at.desc())
+        .limit(limit)
+    ).scalars().all()
+    result = calculate_elo_ratings(observations)
+    result.update({"sport": sport, "checked_at": datetime.now(timezone.utc).isoformat(),
+                   "source_observations": len(observations)})
+    return result
 
 
 @app.get("/api/data/quality")
