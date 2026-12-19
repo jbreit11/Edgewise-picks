@@ -379,3 +379,16 @@ def test_straight_backtest_reports_odds_band_performance(monkeypatch):
     assert bands["-200 to -151"]["wins"] == 1
     assert bands["+150 to +199"]["wins"] == 1
     assert data["bets_tested"] == 3
+
+def test_straight_backtest_groups_both_even_money_price_formats(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        {"event_key":"even-a","sport":"Hockey","league":"Test","event_start_at":"2024-04-02T18:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Side A","odds_american":-100,"result":"win","bookmaker":"Book A","is_closing_line":True},
+        {"event_key":"even-b","sport":"Hockey","league":"Test","event_start_at":"2024-04-02T19:00:00Z","market_type":"moneyline","market_name":"Moneyline","selection":"Side B","odds_american":100,"result":"loss","bookmaker":"Book A","is_closing_line":True},
+    ]
+    imported = client.post("/api/backtest/markets/import", json={"outcomes":rows}, headers={"X-Import-Key":"test-secret"})
+    assert imported.status_code == 201
+    response = client.get("/api/backtest/straight-bets", params={"start_date":"2024-04-02","end_date":"2024-04-02","stake":10})
+    assert response.status_code == 200
+    bands = {item["odds_band"]: item for item in response.json()["odds_band_breakdown"]}
+    assert bands["Even money (-100 / +100)"]["bets_tested"] == 2
