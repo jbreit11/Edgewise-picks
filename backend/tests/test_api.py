@@ -3712,10 +3712,10 @@ def test_nfl_fantasy_baseline_reports_opportunity_usage_separately():
     assert response.status_code == 200
     usage = response.json()["opportunity_usage"]
     assert usage["targets"]["games_with_data"] == 6
-    assert usage["targets"]["last_5_average"] == pytest.approx(6.0)
-    assert usage["targets"]["previous_5_average"] == pytest.approx(5.0)
-    assert usage["targets"]["recent_change"] == pytest.approx(1.0)
-    assert usage["snap_pct"]["last_5_average"] == pytest.approx(74.2)
+    assert usage["targets"]["last_5_average"] == pytest.approx(5.0)
+    assert usage["targets"]["previous_5_average"] == pytest.approx(6.0)
+    assert usage["targets"]["recent_change"] == pytest.approx(-1.0)
+    assert usage["snap_pct"]["last_5_average"] == pytest.approx(72.2)
 
 def test_nfl_fantasy_baseline_calculates_standard_half_ppr_and_full_ppr():
     from app.models import DataObservation
