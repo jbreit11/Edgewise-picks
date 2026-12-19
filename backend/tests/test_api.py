@@ -3948,6 +3948,54 @@ def test_odds_compare_returns_best_prices_and_per_book_no_vig_baselines():
     assert "labeled fresh or stale" in payload["data_note"]
 
 
+def test_odds_compare_does_not_drop_older_markets_when_feed_history_exceeds_old_query_cap():
+    from app.models import MarketOddsSnapshot
+
+    now = datetime.now(timezone.utc)
+    target_event = "test:nfl:older-market"
+    with TestingSessionLocal() as db:
+        db.add_all([
+            MarketOddsSnapshot(
+                event_key=target_event, sport="nfl", league="NFL",
+                event_start_at=now + timedelta(days=1), market_type="moneyline",
+                market_name="Moneyline", selection="GB", line_value=None,
+                odds_american=-150, bookmaker="TestBook", source="test",
+                source_record_id="target-gb", snapshot_type="update",
+                observed_at=now - timedelta(days=2),
+            ),
+            MarketOddsSnapshot(
+                event_key=target_event, sport="nfl", league="NFL",
+                event_start_at=now + timedelta(days=1), market_type="moneyline",
+                market_name="Moneyline", selection="CHI", line_value=None,
+                odds_american=130, bookmaker="TestBook", source="test",
+                source_record_id="target-chi", snapshot_type="update",
+                observed_at=now - timedelta(days=2),
+            ),
+        ])
+        db.add_all(
+            MarketOddsSnapshot(
+                event_key=f"test:nfl:noise-{index}", sport="nfl", league="NFL",
+                event_start_at=now + timedelta(days=1), market_type="moneyline",
+                market_name="Moneyline", selection="Home", line_value=None,
+                odds_american=-110, bookmaker="NoiseBook", source="test",
+                source_record_id=f"noise-{index}", snapshot_type="update",
+                observed_at=now - timedelta(minutes=1) + timedelta(seconds=index / 10000),
+            )
+            for index in range(5001)
+        )
+        db.commit()
+
+    response = client.get("/api/odds/compare", params={"sport": "nfl"})
+    assert response.status_code == 200
+    target = next(
+        market for market in response.json()["markets"]
+        if market["event_key"] == target_event
+    )
+    assert len(target["best_prices"]) == 2
+    assert len(target["book_no_vig_baselines"]) == 1
+    assert target["book_no_vig_baselines"][0]["quotes_included"] == 2
+
+
 def test_odds_quality_reports_bookmaker_market_freshness_and_event_coverage():
     from app.models import MarketOddsSnapshot
     now = datetime.now(timezone.utc)
