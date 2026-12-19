@@ -1459,6 +1459,140 @@ def import_historical_moneyline(
     return {"imported": len(records), "skipped_duplicates": skipped}
 
 
+@app.post("/api/data/settle-market-history")
+def settle_market_history(
+    sport: str | None = None,
+    x_import_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Convert completed scoreboard results plus the latest pregame odds into clearly labeled proxy backtest rows."""
+    expected_key = os.getenv("HISTORICAL_IMPORT_KEY")
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="Sports data import is not configured.")
+    if not x_import_key or not secrets.compare_digest(x_import_key, expected_key):
+        raise HTTPException(status_code=401, detail="A valid sports data import key is required.")
+
+    odds_query = select(MarketOddsSnapshot).where(
+        MarketOddsSnapshot.event_start_at.is_not(None),
+        MarketOddsSnapshot.event_start_at < datetime.now(timezone.utc),
+    )
+    if sport:
+        odds_query = odds_query.where(MarketOddsSnapshot.sport == sport.strip().lower())
+    quotes = db.execute(odds_query.order_by(MarketOddsSnapshot.observed_at.asc())).scalars().all()
+
+    event_keys = {quote.event_key for quote in quotes}
+    if not event_keys:
+        return {"events_checked": 0, "outcomes_created": 0, "skipped_unsettled": 0,
+                "skipped_without_scores": 0, "price_basis": "latest_pre_event_snapshot",
+                "note": "No stored pregame odds snapshots were available."}
+
+    observations = db.execute(
+        select(DataObservation).where(
+            DataObservation.event_key.in_(event_keys),
+            DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
+        ).order_by(DataObservation.observed_at.desc())
+    ).scalars().all()
+    event_parts = {}
+    for observation in observations:
+        parts = event_parts.setdefault(observation.event_key, {})
+        parts.setdefault(observation.metric, observation)
+
+    final_states = {"final", "off", "completed", "complete", "game over", "finished"}
+    outcomes_created = skipped_unsettled = skipped_without_scores = 0
+    processed_events = set()
+    for event_key in event_keys:
+        parts = event_parts.get(event_key, {})
+        status_row = parts.get("game_status")
+        home = parts.get("home_score")
+        away = parts.get("away_score")
+        if not status_row or (status_row.value_text or "").strip().lower() not in final_states:
+            skipped_unsettled += 1
+            continue
+        if not home or not away or home.value_number is None or away.value_number is None:
+            skipped_without_scores += 1
+            continue
+
+        event_quotes = [q for q in quotes if q.event_key == event_key]
+        latest_quotes = {}
+        for quote in event_quotes:
+            if as_utc(quote.observed_at) >= as_utc(quote.event_start_at):
+                continue
+            key = (quote.market_type, quote.market_name, quote.selection, quote.line_value, quote.bookmaker)
+            current = latest_quotes.get(key)
+            if current is None or as_utc(quote.observed_at) > as_utc(current.observed_at):
+                latest_quotes[key] = quote
+
+        for quote in latest_quotes.values():
+            market = quote.market_type
+            selection = (quote.selection or "").strip()
+            selection_key = selection.casefold()
+            home_keys = {str(home.entity_id).casefold(), str(home.entity_name).casefold()}
+            away_keys = {str(away.entity_id).casefold(), str(away.entity_name).casefold()}
+            home_keys.update({str((home.context or {}).get("team_abbreviation") or "").casefold()})
+            away_keys.update({str((away.context or {}).get("team_abbreviation") or "").casefold()})
+            if market == "moneyline":
+                if selection_key in home_keys:
+                    result = "win" if home.value_number > away.value_number else "loss" if home.value_number < away.value_number else "push"
+                elif selection_key in away_keys:
+                    result = "win" if away.value_number > home.value_number else "loss" if away.value_number < home.value_number else "push"
+                else:
+                    continue
+            elif market == "spread":
+                if quote.line_value is None:
+                    continue
+                if selection_key in home_keys:
+                    margin = home.value_number + quote.line_value - away.value_number
+                elif selection_key in away_keys:
+                    margin = away.value_number + quote.line_value - home.value_number
+                else:
+                    continue
+                result = "win" if margin > 0 else "loss" if margin < 0 else "push"
+            elif market == "total":
+                if quote.line_value is None or selection_key not in {"over", "under"}:
+                    continue
+                total_score = home.value_number + away.value_number
+                margin = total_score - quote.line_value
+                if margin == 0:
+                    result = "push"
+                elif (selection_key == "over" and margin > 0) or (selection_key == "under" and margin < 0):
+                    result = "win"
+                else:
+                    result = "loss"
+            else:
+                # Player props require player-level final statistics; never infer them from team scores.
+                continue
+
+            duplicate = db.execute(select(HistoricalMarketOutcome.id).where(
+                HistoricalMarketOutcome.event_key == quote.event_key,
+                HistoricalMarketOutcome.market_type == quote.market_type,
+                HistoricalMarketOutcome.market_name == quote.market_name,
+                HistoricalMarketOutcome.selection == quote.selection,
+                HistoricalMarketOutcome.line_value == quote.line_value,
+                HistoricalMarketOutcome.bookmaker == quote.bookmaker,
+                HistoricalMarketOutcome.price_basis == "latest_pre_event_snapshot",
+            ).limit(1)).first()
+            if duplicate:
+                continue
+            db.add(HistoricalMarketOutcome(
+                event_key=quote.event_key, sport=quote.sport, league=quote.league or "",
+                event_start_at=quote.event_start_at, market_type=quote.market_type,
+                market_name=quote.market_name, selection=quote.selection,
+                line_value=quote.line_value, odds_american=quote.odds_american,
+                result=result, bookmaker=quote.bookmaker, is_closing_line=False,
+                price_basis="latest_pre_event_snapshot",
+            ))
+            outcomes_created += 1
+        processed_events.add(event_key)
+
+    db.commit()
+    return {
+        "events_checked": len(processed_events), "outcomes_created": outcomes_created,
+        "skipped_unsettled": skipped_unsettled, "skipped_without_scores": skipped_without_scores,
+        "price_basis": "latest_pre_event_snapshot",
+        "note": "These are the latest stored prices observed before event start, not verified sportsbook closing lines. Player props are skipped because player final-stat feeds are not yet connected. Exact-closing-line reports remain separate.",
+    }
+
+
 @app.get("/api/backtest/league-edge-scan")
 def scan_historical_league_edges(
     sport: str | None = None,
@@ -1466,11 +1600,15 @@ def scan_historical_league_edges(
     start_date: date | None = None,
     end_date: date | None = None,
     min_bets: int = Query(default=100, ge=10, le=10000),
+    include_pre_event_snapshots: bool = False,
     stake: float = Query(default=10.0, gt=0, le=10000),
     db: Session = Depends(get_db),
 ):
     """Screen segments using an early training window and a later chronological holdout."""
-    query = select(HistoricalMarketOutcome).where(HistoricalMarketOutcome.is_closing_line.is_(True))
+    query = select(HistoricalMarketOutcome).where(
+        HistoricalMarketOutcome.is_closing_line.is_(True)
+        | ((HistoricalMarketOutcome.price_basis == "latest_pre_event_snapshot") if include_pre_event_snapshots else False)
+    )
     if sport:
         query = query.where(HistoricalMarketOutcome.sport == sport.strip().lower())
     if market_type:
@@ -1544,7 +1682,10 @@ def scan_historical_league_edges(
         item["sample_gate_passed"], item["roi_percent"], item["bets_tested"]
     ), reverse=True)
     return {
-        "closing_line_rows_scanned": len(rows), "segments_found": len(reports),
+        "closing_line_rows_scanned": sum(1 for row in rows if row.is_closing_line),
+        "pre_event_snapshot_rows_scanned": sum(1 for row in rows if row.price_basis == "latest_pre_event_snapshot"),
+        "price_basis_filter": "verified_closing_and_pre_event_proxy" if include_pre_event_snapshots else "verified_closing_lines_only",
+        "segments_found": len(reports),
         "minimum_settled_bets": min_bets, "flat_stake": stake,
         "training_fraction": 0.70, "holdout_fraction": 0.30, "segments": reports,
         "warning": "The newest 30% is held out chronologically and is not used to rank training-period discovery. Positive holdout ROI is only a candidate for replication, not proof of an edge. This screen does not correct for multiple comparisons, survivorship, stale prices, market limits, or data-source bias. Validate on a later untouched period and compare against a vig-aware baseline.",
