@@ -7,10 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
-from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick
+from .models import HistoricalMarketOutcome, HistoricalMoneylineOutcome, MoneylineParlay, MoneylineParlayLeg, Pick, PickOddsSnapshot
 from .schemas import (
     BacktestSummary, HistoricalMarketImport, HistoricalMoneylineImport, MoneylineParlayCreate, MoneylineParlayRead, PickCreate, PickRead, StraightBacktestSummary,
-    SettleRequest, STAKE_BY_TIER,
+    SettleRequest, STAKE_BY_TIER, OddsSnapshotCreate, OddsSnapshotRead, ClosingLineValueSummary,
 )
 
 Base.metadata.create_all(bind=engine)
@@ -81,6 +81,7 @@ def create_pick(payload: PickCreate, db: Session = Depends(get_db)):
         market=payload.market.strip(),
         selection=payload.selection.strip(),
         odds_american=payload.odds_american,
+        line_value=payload.line_value,
         tier=payload.tier,
         stake=STAKE_BY_TIER[payload.tier],
         event_start_at=payload.event_start_at,
@@ -110,6 +111,78 @@ def settle_pick(pick_id: int, payload: SettleRequest, db: Session = Depends(get_
     db.commit()
     db.refresh(pick)
     return pick
+
+
+
+
+
+@app.post("/api/picks/{pick_id}/odds-snapshots", response_model=OddsSnapshotRead, status_code=status.HTTP_201_CREATED)
+def record_pick_odds_snapshot(
+    pick_id: int,
+    payload: OddsSnapshotCreate,
+    db: Session = Depends(get_db),
+):
+    pick = db.get(Pick, pick_id)
+    if pick is None:
+        raise HTTPException(status_code=404, detail="Pick not found.")
+    observed_at = as_utc(payload.observed_at)
+    event_start = as_utc(pick.event_start_at)
+    if observed_at > event_start:
+        raise HTTPException(status_code=400, detail="Odds snapshots must be recorded no later than the event start.")
+    if payload.snapshot_type == "closing":
+        existing = db.scalar(select(PickOddsSnapshot).where(
+            PickOddsSnapshot.pick_id == pick_id,
+            PickOddsSnapshot.bookmaker == payload.bookmaker.strip(),
+            PickOddsSnapshot.snapshot_type == "closing",
+        ))
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="A closing snapshot for this bookmaker is already recorded.")
+    snapshot = PickOddsSnapshot(
+        pick_id=pick_id,
+        bookmaker=payload.bookmaker.strip(),
+        source=payload.source.strip(),
+        odds_american=payload.odds_american,
+        line_value=payload.line_value,
+        snapshot_type=payload.snapshot_type,
+        observed_at=observed_at,
+    )
+    db.add(snapshot)
+    db.commit()
+    db.refresh(snapshot)
+    return snapshot
+
+
+@app.get("/api/picks/{pick_id}/clv", response_model=ClosingLineValueSummary)
+def get_pick_clv(pick_id: int, db: Session = Depends(get_db)):
+    pick = db.get(Pick, pick_id)
+    if pick is None:
+        raise HTTPException(status_code=404, detail="Pick not found.")
+    snapshots = list(db.scalars(
+        select(PickOddsSnapshot).where(
+            PickOddsSnapshot.pick_id == pick_id,
+            PickOddsSnapshot.snapshot_type == "closing",
+        ).order_by(PickOddsSnapshot.bookmaker.asc())
+    ).all())
+    entry_probability = (100 / (pick.odds_american + 100) * 100) if pick.odds_american > 0 else (abs(pick.odds_american) / (abs(pick.odds_american) + 100) * 100)
+    closing = []
+    for snapshot in snapshots:
+        closing_probability = (100 / (snapshot.odds_american + 100) * 100) if snapshot.odds_american > 0 else (abs(snapshot.odds_american) / (abs(snapshot.odds_american) + 100) * 100)
+        same_line = pick.line_value == snapshot.line_value
+        closing.append({
+            "bookmaker": snapshot.bookmaker,
+            "source": snapshot.source,
+            "closing_odds_american": snapshot.odds_american,
+            "closing_line_value_percentage_points": round(closing_probability - entry_probability, 2) if same_line else None,
+            "same_line_comparison": same_line,
+            "closing_observed_at": snapshot.observed_at,
+        })
+    return {
+        "pick_id": pick.id,
+        "entry_odds_american": pick.odds_american,
+        "entry_implied_probability_percent": round(entry_probability, 2),
+        "closing_snapshots": closing,
+        "note": "Price-only CLV: positive means the closing market implied a higher probability for your selection than when you recorded it. Comparisons are shown only when the line value matches exactly; this does not remove bookmaker margin.",
+    }
 
 
 @app.post(
