@@ -1222,6 +1222,24 @@ def get_player_prop_baseline(
         "recent_trend": trend,
         "opponent_splits": opponent_splits,
         "workload": workload,
+        "game_context": [
+            {
+                "event_key": row.event_key,
+                "game_date": (row.context or {}).get("game_date") or (row.context or {}).get("game_date_utc")
+                    or (as_utc(row.event_start_at).isoformat() if row.event_start_at else None),
+                "opponent_team": (row.context or {}).get("opponent_team"),
+                "home_away": (row.context or {}).get("home_away"),
+                "stadium": (row.context or {}).get("stadium"),
+                "roof": (row.context or {}).get("roof"),
+                "surface": (row.context or {}).get("surface"),
+                "temperature_f": (row.context or {}).get("temperature_f"),
+                "wind_mph": (row.context or {}).get("wind_mph"),
+            }
+            for row in games
+            if any((row.context or {}).get(key) is not None for key in (
+                "opponent_team", "home_away", "stadium", "roof", "surface", "temperature_f", "wind_mph"
+            ))
+        ],
         "games": [
             {"event_key": row.event_key, "value": row.value_number, "observed_at": as_utc(row.observed_at).isoformat(),
              "game_date": (row.context or {}).get("game_date") or (row.context or {}).get("game_date_utc"),
