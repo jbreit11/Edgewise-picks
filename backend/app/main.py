@@ -42,6 +42,14 @@ def as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def parse_observation_datetime(value):
+    if value is None or isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    raise ValueError("Observation timestamps must be ISO-formatted datetimes.")
+
+
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
     """95% Wilson score interval for win rate; pushes are excluded."""
     n = wins + losses
@@ -337,14 +345,18 @@ def refresh_mlb_player_stats(
     )).all())
     inserted = 0
     for row in observations:
+        observed_at = parse_observation_datetime(row["observed_at"])
+        event_start_at = parse_observation_datetime(row.get("event_start_at"))
         key = (
             row["sport"], row["entity_type"], row["entity_id"], row["metric"],
-            row["source"], row["source_record_id"], row["observed_at"],
+            row["source"], row["source_record_id"], observed_at,
         )
         if key in existing:
             continue
         existing.add(key)
-        db.add(DataObservation(**row))
+        db.add(DataObservation(**{
+            **row, "observed_at": observed_at, "event_start_at": event_start_at,
+        }))
         inserted += 1
     db.commit()
     return {
@@ -401,14 +413,18 @@ def refresh_mlb_team_roster(
     )).all())
     inserted = 0
     for row in observations:
+        observed_at = parse_observation_datetime(row["observed_at"])
+        event_start_at = parse_observation_datetime(row.get("event_start_at"))
         key = (
             row["sport"], row["entity_type"], row["entity_id"], row["metric"],
-            row["source"], row["source_record_id"], row["observed_at"],
+            row["source"], row["source_record_id"], observed_at,
         )
         if key in existing:
             continue
         existing.add(key)
-        db.add(DataObservation(**row))
+        db.add(DataObservation(**{
+            **row, "observed_at": observed_at, "event_start_at": event_start_at,
+        }))
         inserted += 1
     db.commit()
     return {
