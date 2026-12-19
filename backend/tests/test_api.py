@@ -1711,3 +1711,70 @@ def test_observation_refresh_updates_latest_value_without_duplicate_rows(monkeyp
     current = client.get("/api/data/observations", params={"sport": "nfl", "entity_id": "p-44"})
     assert current.status_code == 200
     assert current.json()[0]["value_number"] == 78
+
+
+def test_espn_odds_normalizer_extracts_moneyline_spread_and_total():
+    payload = {"items": [{
+        "provider": {"name": "DraftKings"},
+        "details": "CHI -3.5", "spread": -3.5, "overUnder": 44.5,
+        "overOdds": -110, "underOdds": -105,
+        "homeTeamOdds": {"moneyLine": -150, "spreadOdds": -110},
+        "awayTeamOdds": {"moneyLine": 130, "spreadOdds": -110},
+    }]}
+    rows = data_sources.normalize_espn_odds(
+        payload, "nfl", "401999999", home_team="GB", away_team="CHI",
+        event_start_at="2026-12-20T18:00:00+00:00",
+        observed_at="2026-12-19T12:00:00+00:00",
+    )
+    by_key = {(row["market_type"], row["selection"]): row for row in rows}
+    assert by_key[("moneyline", "GB")]["odds_american"] == -150
+    assert by_key[("moneyline", "CHI")]["odds_american"] == 130
+    assert by_key[("spread", "CHI")]["line_value"] == -3.5
+    assert by_key[("spread", "GB")]["line_value"] == 3.5
+    assert by_key[("total", "Over")]["line_value"] == 44.5
+    assert by_key[("total", "Under")]["odds_american"] == -105
+    assert all(row["source"] == "espn_public_data" for row in rows)
+
+
+def test_espn_event_odds_adapter_dereferences_provider_items(monkeypatch):
+    urls = []
+    def fake_json(url):
+        urls.append(url)
+        if url.endswith("/odds"):
+            return {"items": [{"$ref": "http://sports.core.api.espn.com/provider/41"}]}
+        return {"provider": {"name": "DraftKings"}, "homeTeamOdds": {"moneyLine": -110}}
+    monkeypatch.setattr(data_sources, "_get_json", fake_json)
+    result = data_sources.espn_event_odds("ncaab", "401123456")
+    assert result["data"]["items"][0]["provider"]["name"] == "DraftKings"
+    assert urls[0].startswith("https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball")
+    assert urls[1].startswith("https://sports.core.api.espn.com/provider/41")
+
+
+def test_espn_odds_refresh_persists_and_lists_market_quotes(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "edgewise-test-key")
+    monkeypatch.setattr(main_module, "espn_event_odds", lambda sport, event_id: {
+        "provider": "espn_public_data", "source_url": "https://example.test/odds",
+        "checked_at": "2026-12-19T12:00:00+00:00",
+        "data": {"items": [{
+            "provider": {"name": "DraftKings"},
+            "homeTeamOdds": {"moneyLine": -150},
+            "awayTeamOdds": {"moneyLine": 130},
+        }]},
+    })
+    response = client.post(
+        "/api/data/espn/nfl/odds/401999999/refresh",
+        params={"home_team": "GB", "away_team": "CHI", "event_start_at": "2026-12-20T18:00:00+00:00"},
+        headers={"X-Import-Key": "edgewise-test-key"},
+    )
+    assert response.status_code == 200
+    assert response.json()["quotes_inserted"] == 2
+    quotes = client.get("/api/odds", params={"sport": "nfl", "event_key": "espn:nfl:401999999"})
+    assert quotes.status_code == 200
+    assert len(quotes.json()) == 2
+    assert {row["selection"] for row in quotes.json()} == {"GB", "CHI"}
+
+
+def test_espn_odds_refresh_requires_secret(monkeypatch):
+    monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
+    response = client.post("/api/data/espn/nhl/odds/401999999/refresh")
+    assert response.status_code == 503
