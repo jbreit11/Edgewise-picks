@@ -2087,7 +2087,7 @@ def refresh_priority_sports_data(
         if sport == "nfl":
             result = nflverse_data(resource, season)
             observations = normalize_nfl_rows(resource, result["data"], result["checked_at"])
-            if resource in {"player_stats", "snap_counts"}:
+            if resource in {"player_stats", "snap_counts", "team_stats"}:
                 if resource == "snap_counts":
                     roster_result = nflverse_data("rosters", season)
                     pfr_to_gsis = {
