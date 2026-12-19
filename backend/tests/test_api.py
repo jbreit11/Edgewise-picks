@@ -1821,3 +1821,23 @@ def test_batch_espn_odds_refresh_requires_import_secret(monkeypatch):
     monkeypatch.delenv("HISTORICAL_IMPORT_KEY", raising=False)
     response = client.post("/api/data/espn/ncaab/odds/refresh")
     assert response.status_code == 503
+
+
+def test_data_quality_uses_live_score_and_injury_specific_freshness_limits(monkeypatch):
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+    rows = [
+        sample_observation(metric="game_status", source_record_id="live-game-status", value_text="LIVE", value_number=None),
+        sample_observation(metric="home_score", source_record_id="live-home-score", value_number=3, value_text=None),
+        sample_observation(metric="practice_status", source_record_id="practice-status", value_text="Limited", value_number=None),
+    ]
+    response = client.post(
+        "/api/data/observations/import",
+        headers={"X-Import-Key": "test-secret"},
+        json={"observations": rows},
+    )
+    assert response.status_code == 201
+    quality = client.get("/api/data/quality").json()
+    limits = {row["metric"]: row["freshness_limit_seconds"] for row in quality["groups"]}
+    assert limits["game_status"] == 120
+    assert limits["home_score"] == 120
+    assert limits["practice_status"] == 1800
