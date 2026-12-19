@@ -3135,3 +3135,55 @@ def test_nhl_bulk_boxscore_refresh_only_fetches_live_or_final_games(monkeypatch)
     assert aliased is not None
     assert aliased.context["stat_scope"] == "game"
     db.close()
+
+
+def test_nfl_player_stats_refresh_crosswalks_game_ids_to_espn_odds_ids(monkeypatch):
+    from app.models import DataObservation
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+
+    def fake_nflverse(resource, season):
+        if resource == "player_stats":
+            rows = [{
+                "gsis_id": "00-0036322", "player_display_name": "Justin Jefferson",
+                "recent_team": "MIN", "position": "WR", "season": "2026",
+                "week": "16", "game_id": "2026_16_MIN_GB",
+                "receiving_yards": "112", "receptions": "8",
+            }]
+        else:
+            rows = [{
+                "game_id": "2026_16_MIN_GB", "gameday": "2026-12-19",
+                "away_team": "MIN", "home_team": "GB",
+            }]
+        return {
+            "provider": "nflverse", "source_url": "https://example.test/nfl",
+            "checked_at": "2026-12-20T04:00:00+00:00", "data": rows,
+        }
+
+    monkeypatch.setattr(main_module, "nflverse_data", fake_nflverse)
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
+        "provider": "espn_public_data", "source_url": "https://example.test/espn/nfl",
+        "checked_at": "2026-12-20T04:00:00+00:00",
+        "data": {"events": [{
+            "id": "401777777",
+            "competitions": [{"competitors": [
+                {"homeAway": "away", "team": {"abbreviation": "MIN", "displayName": "Minnesota Vikings"}},
+                {"homeAway": "home", "team": {"abbreviation": "GB", "displayName": "Green Bay Packers"}},
+            ]}],
+        }]},
+    })
+    response = client.post(
+        "/api/data/pro/nfl/player_stats/refresh?season=2026",
+        headers={"X-Import-Key": "test-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 4
+    db = TestingSessionLocal()
+    aliased = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:football:NFL:401777777",
+        DataObservation.entity_id == "00-0036322",
+        DataObservation.metric == "receiving_yards",
+    ).first()
+    assert aliased is not None
+    assert aliased.value_number == 112
+    assert aliased.context["stat_scope"] == "game"
+    db.close()
