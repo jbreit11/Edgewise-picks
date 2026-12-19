@@ -1661,3 +1661,24 @@ def test_ncaab_current_stats_and_category_discovery_routes(monkeypatch):
     data_sources.ncaa_basketball_data("stat_categories")
     assert captured[0].endswith("/stats/basketball-men/d1/current/team/28")
     assert captured[1].endswith("/stats/basketball-men/d1")
+
+
+def test_nfl_weekly_team_stats_normalize_team_metrics():
+    rows = data_sources.normalize_nfl_rows("team_stats", [{
+        "team": "GB", "season": "2026", "week": "16", "game_id": "2026_16_CHI_GB",
+        "total_yards": "390", "passing_yards": "260", "rushing_yards": "130",
+    }], observed_at="2026-12-19T12:00:00+00:00")
+    metrics = {row["metric"]: row["value_number"] for row in rows}
+    assert metrics == {"total_yards": 390, "passing_yards": 260, "rushing_yards": 130}
+    assert all(row["entity_type"] == "team" and row["entity_id"] == "GB" for row in rows)
+
+
+def test_nflverse_team_stats_uses_official_weekly_release(monkeypatch):
+    captured = {}
+    def fake_rows(url):
+        captured["url"] = url
+        return [{"team": "GB", "total_yards": "390"}]
+    monkeypatch.setattr(data_sources, "_get_csv_rows", fake_rows)
+    result = data_sources.nflverse_data("team_stats", 2026)
+    assert "stats_team_week_2026.csv" in captured["url"]
+    assert result["row_count"] == 1
