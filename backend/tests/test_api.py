@@ -3747,9 +3747,11 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
                 metric=metric, value_number=value, unit="",
                 source="nflverse", source_record_id=f"pos-{index}",
                 event_key="nfl:game-2026-05", observed_at=base + timedelta(seconds=index),
+                event_start_at=base + timedelta(days=7),
                 context={
-                    "stat_scope": "game", "opponent_team_id": "DEF",
-                    "opponent_team": "Defense", "position": position,
+                    "stat_scope": "game", "game_date": "2026-10-08",
+                    "opponent_team_id": "DEF", "opponent_team": "Defense",
+                    "position": position,
                 },
             ))
         # Season aggregates must never be mixed into per-game matchup totals.
@@ -3769,8 +3771,9 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
             value_number=100, unit="yards", source="nflverse",
             source_record_id="pos-second-game", event_key="nfl:game-2026-06",
             observed_at=base + timedelta(days=7),
-            context={"stat_scope":"game", "opponent_team_id":"DEF",
-                     "opponent_team":"Defense", "position":"WR"},
+            event_start_at=base + timedelta(days=1),
+            context={"stat_scope":"game", "game_date":"2026-10-02",
+                     "opponent_team_id":"DEF", "opponent_team":"Defense", "position":"WR"},
         ))
         db.add(DataObservation(
             sport="nfl", league="NFL", entity_type="player",
@@ -3794,6 +3797,9 @@ def test_nfl_prop_baseline_groups_opponent_player_production_by_position():
     te = next(item for item in defense["positions"] if item["position"] == "TE")
     assert wr["production_allowed"]["receiving_yards"]["games"] == 2
     assert wr["production_allowed"]["receiving_yards"]["average_allowed"] == 112.5
+    # Opaque event IDs sort the opposite way from actual kickoff dates here.
+    # The most recent game is 125 yards, not the 100-yard older game.
+    assert wr["production_allowed"]["receiving_yards"]["last_5_average"] == 125
     assert wr["production_allowed"]["receptions"]["average_allowed"] == 9
     assert te["production_allowed"]["receiving_yards"]["average_allowed"] == 35
     assert "not adjusted" in defense["note"]
