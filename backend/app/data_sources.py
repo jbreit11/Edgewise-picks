@@ -170,7 +170,7 @@ def espn_league_scoreboard(sport_category: str, league_code: str, date_value: st
     """Fetch a public ESPN scoreboard for a named domestic or international league."""
     if sport_category not in ESPN_SPORT_CATEGORIES:
         raise ValueError("Unsupported ESPN sport category.")
-    if not re.fullmatch(r"[a-z0-9.\\-]{2,50}", league_code):
+    if not re.fullmatch(r"[a-z0-9.-]{2,50}", league_code):
         raise ValueError("Invalid ESPN league code.")
     known = league_code in ESPN_SOCCER_LEAGUES if sport_category == "soccer" else league_code in ESPN_OTHER_LEAGUES.get(sport_category, {})
     if not known:
