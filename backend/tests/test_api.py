@@ -3368,7 +3368,9 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
                 entity_id="prop-player-1", entity_name="Example Guard", metric="points",
                 value_number=value, unit="points", source="test-feed",
                 source_record_id=f"prop-game-{index}", event_key=f"ncaab:prop-game-{index}",
-                observed_at=base + timedelta(days=index),
+                # Deliberately reverse ingestion time: backfilled feeds must still
+                # order the sample by the actual game date, not arrival time.
+                observed_at=base + timedelta(days=4 - index),
                 context={"stat_scope": "game", "game_date": (base + timedelta(days=index)).date().isoformat()},
             ))
         db.commit()
@@ -3387,5 +3389,6 @@ def test_player_prop_baseline_reports_recent_game_log_hit_rates_without_forecast
     assert data["consistency"]["sample_games"] == 5
     assert data["consistency"]["sample_standard_deviation"] is not None
     assert data["consistency"]["current_over_streak"] == 0
+    assert data["games"][0]["value"] == 12
     assert data["recent_trend"] is None
     assert "not predictive probabilities" in data["data_note"]
