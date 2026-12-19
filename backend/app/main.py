@@ -199,8 +199,8 @@ def import_historical_moneyline(
 def backtest_moneyline_parlays(
     category: str = Query(pattern="^(favorites|underdogs)$"),
     legs: int = Query(ge=1, le=10),
-    start_date: date,
-    end_date: date,
+    start_date: date = Query(...),
+    end_date: date = Query(...),
     sport: str | None = None,
     stake: float = Query(default=10.0, gt=0, le=100000),
     db: Session = Depends(get_db),
@@ -247,9 +247,6 @@ def backtest_moneyline_parlays(
             if not winning_legs:
                 pushes += 1
                 continue
-            decimal_total = 1.0
-            for row in winning_legs:
-                decimal_total *= decimal_odds(row.odds_american)
             combined = combined_american_odds(winning_legs)
             profit = stake * (combined / 100 if combined > 0 else 100 / abs(combined))
             wins += 1
