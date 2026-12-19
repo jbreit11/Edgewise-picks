@@ -323,6 +323,56 @@ def mlb_player_stats(person_id: int, season: int, group: str = "hitting", stats:
     }
 
 
+def normalize_mlb_roster(
+    payload: dict,
+    team_id: int,
+    season: int,
+    roster_type: str,
+    observed_at: str | None = None,
+) -> list[dict]:
+    """Map MLB roster membership and position/status into source-attributed observations."""
+    timestamp = observed_at or datetime.now(timezone.utc).isoformat()
+    normalized = []
+    for entry in payload.get("roster", []):
+        person = entry.get("person") or {}
+        player_id = person.get("id")
+        if player_id is None:
+            continue
+        position = entry.get("position") or {}
+        status = entry.get("status") or {}
+        player_name = person.get("fullName") or ""
+        position_name = position.get("abbreviation") or position.get("name") or ""
+        status_name = status.get("description") or status.get("code") or roster_type
+        for metric, value in (
+            ("roster_status", status_name),
+            ("roster_position", position_name),
+        ):
+            if not value:
+                continue
+            normalized.append({
+                "sport": "baseball",
+                "league": "MLB",
+                "event_key": "",
+                "event_start_at": None,
+                "entity_type": "player",
+                "entity_id": str(player_id),
+                "entity_name": player_name,
+                "metric": metric,
+                "value_number": None,
+                "value_text": str(value),
+                "unit": "",
+                "source": "mlb_stats_api",
+                "source_record_id": f"team:{team_id}:season:{season}:{roster_type}:player:{player_id}:{metric}",
+                "observed_at": timestamp,
+                "context": {
+                    "team_id": team_id,
+                    "season": season,
+                    "roster_type": roster_type,
+                },
+            })
+    return normalized
+
+
 def mlb_team_roster(team_id: int, season: int, roster_type: str = "active") -> dict:
     """Fetch a team's MLB roster for a season."""
     if roster_type not in {"active", "40Man", "nonRoster"}:
@@ -340,4 +390,7 @@ def mlb_team_roster(team_id: int, season: int, roster_type: str = "active") -> d
         "source_url": url,
         "attribution_required": False,
         "data": payload,
+        "normalized_observations": normalize_mlb_roster(
+            payload, team_id, season, roster_type
+        ),
     }
