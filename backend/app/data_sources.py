@@ -12,6 +12,17 @@ import json
 
 PROVIDERS = [
     {
+        "id": "open_meteo",
+        "name": "Open-Meteo",
+        "sports": ["baseball", "football", "soccer", "tennis", "golf", "outdoor_events"],
+        "data": ["hourly_temperature", "feels_like", "humidity", "precipitation_probability", "precipitation", "wind_speed", "wind_gusts", "weather_code"],
+        "access": "No API key; free API access is for non-commercial use",
+        "freshness": "Forecast updates as weather models update; forecast horizon up to 16 days",
+        "limitations": "Requires venue latitude/longitude and CC BY 4.0 attribution. Commercial API use requires a commercial plan or permission; verify terms before monetizing.",
+        "kind": "weather_api",
+        "url": "https://open-meteo.com/en/docs",
+    },
+    {
         "id": "mlb_stats_api",
         "name": "MLB Stats API",
         "sports": ["baseball"],
@@ -166,4 +177,62 @@ def sportscore_data(
         "attribution_required": True,
         "data": payload,
         "note": "SportScore requires a visible Powered by SportScore attribution link. Coverage varies by competition and sport.",
+    }
+
+
+
+def event_weather(latitude: float, longitude: float, event_date: str, event_hour: int | None = None) -> dict:
+    """Return hourly venue weather for an event date, with an optional local event hour."""
+    try:
+        target = datetime.strptime(event_date, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError("Event date must use YYYY-MM-DD format.") from exc
+
+    today = datetime.now(timezone.utc).date()
+    days_ahead = (target - today).days
+    if days_ahead > 16:
+        raise ValueError("Open-Meteo forecast is available up to 16 days ahead. Try again closer to game day.")
+    endpoint = "https://api.open-meteo.com/v1/forecast" if days_ahead >= 0 else "https://archive-api.open-meteo.com/v1/archive"
+    params = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "hourly": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,weather_code",
+        "start_date": event_date,
+        "end_date": event_date,
+        "timezone": "auto",
+        "temperature_unit": "fahrenheit",
+        "wind_speed_unit": "mph",
+        "precipitation_unit": "inch",
+    }
+    url = f"{endpoint}?{urlencode(params)}"
+    payload = _get_json(url)
+    hourly = payload.get("hourly") or {}
+    times = hourly.get("time") or []
+    event_conditions = None
+    if event_hour is not None:
+        target_time = f"{event_date}T{event_hour:02d}:00"
+        if target_time in times:
+            index = times.index(target_time)
+            event_conditions = {
+                key: values[index]
+                for key, values in hourly.items()
+                if key != "time" and isinstance(values, list) and index < len(values)
+            }
+            event_conditions["local_time"] = target_time
+    return {
+        "provider": "open_meteo",
+        "source_url": url,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "event_date": event_date,
+        "event_hour_local": event_hour,
+        "timezone": payload.get("timezone"),
+        "latitude": latitude,
+        "longitude": longitude,
+        "data_type": "forecast" if days_ahead >= 0 else "historical_observation",
+        "event_conditions": event_conditions,
+        "hourly": hourly,
+        "attribution_required": True,
+        "attribution_text": "Weather data by Open-Meteo.com",
+        "license_note": "Free API access is for non-commercial use. Commercial use requires an appropriate Open-Meteo plan or permission. Weather data requires CC BY 4.0 attribution.",
+        "note": "Weather is venue-specific only when the supplied coordinates identify the venue. Forecasts can change; historical observations are not the forecast that bettors saw before the game.",
     }
