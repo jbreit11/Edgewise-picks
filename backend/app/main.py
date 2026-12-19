@@ -1457,6 +1457,64 @@ def get_player_prop_baseline(
                 "note": "Workload is descriptive context, not a projection. Trend requires at least three observations in each actual five-game window; coverage depends on sport and source.",
             }
 
+
+    # Pair production with the matching opportunity from the same games.
+    # This narrow scenario is transparent research context, not a forecast.
+    opportunity_scenario = None
+    nfl_opportunity_metrics = {
+        "receiving_yards": ["targets"],
+        "rushing_yards": ["carries", "rushing_attempts"],
+        "passing_yards": ["passing_attempts"],
+    }
+    normalized_sport = sport.strip().lower()
+    normalized_metric = metric.strip().lower()
+    if normalized_sport == "nfl" and normalized_metric in nfl_opportunity_metrics and workload_by_metric:
+        opportunity_metric = next(
+            (candidate for candidate in nfl_opportunity_metrics[normalized_metric]
+             if workload_by_metric.get(candidate)),
+            None,
+        )
+        if opportunity_metric:
+            opportunity_values = workload_by_metric[opportunity_metric]
+            paired_games = [
+                (row, float(row.value_number), opportunity_values[row.event_key])
+                for row in games
+                if row.event_key in opportunity_values and row.value_number is not None
+            ]
+            if len(paired_games) >= 8:
+                efficiency_weights = [0.85 ** index for index in range(len(paired_games))]
+                weighted_efficiency_total = sum(
+                    (production / opportunities) * weight
+                    for (_, production, opportunities), weight in zip(paired_games, efficiency_weights)
+                    if opportunities > 0
+                )
+                positive_efficiency_weight = sum(
+                    weight for (_, _, opportunities), weight in zip(paired_games, efficiency_weights)
+                    if opportunities > 0
+                )
+                recent_event_keys = {game.event_key for game in recent_game_window}
+                recent_paired = [
+                    (production, opportunities)
+                    for row, production, opportunities in paired_games
+                    if row.event_key in recent_event_keys and opportunities > 0
+                ]
+                if positive_efficiency_weight > 0 and len(recent_paired) >= 3:
+                    efficiency_per_opportunity = weighted_efficiency_total / positive_efficiency_weight
+                    recent_opportunity_average = sum(value for _, value in recent_paired) / len(recent_paired)
+                    opportunity_scenario = {
+                        "production_metric": normalized_metric,
+                        "opportunity_metric": opportunity_metric,
+                        "paired_games": len(paired_games),
+                        "recent_window_paired_games": len(recent_paired),
+                        "recency_weighted_production_per_opportunity": round(efficiency_per_opportunity, 4),
+                        "recent_opportunities_per_game": round(recent_opportunity_average, 3),
+                        "scenario_value": round(efficiency_per_opportunity * recent_opportunity_average, 3),
+                        "recency_decay": 0.85,
+                        "minimum_paired_games": 8,
+                        "minimum_recent_window_games": 3,
+                        "note": "Historical scenario: recency-weighted production per opportunity multiplied by recent opportunity volume. Uses paired game observations only; not a calibrated projection or probability and does not adjust for opponent, injuries, pace, or market.",
+                    }
+
     def summarize(sample):
         if not sample:
             return {"games": 0, "average": None, "median": None, "minimum": None, "maximum": None,
@@ -1797,6 +1855,7 @@ def get_player_prop_baseline(
         "player_availability": player_availability,
         "workload": workload,
         "workload_signals": workload_signals if workload_candidates and event_keys else {},
+        "opportunity_scenario": opportunity_scenario,
         "game_context": [
             {
                 "event_key": row.event_key,
