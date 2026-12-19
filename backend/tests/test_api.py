@@ -2291,3 +2291,46 @@ def test_league_edge_scan_keeps_all_selections_from_one_event_in_same_split():
     assert segment["training"]["bets_tested"] == 140
     assert segment["holdout"]["bets_tested"] == 60
     assert segment["holdout_gate_passed"] is True
+
+
+
+def test_player_observation_search_groups_latest_metric_values_by_player():
+    from app.models import DataObservation
+    db = TestingSessionLocal()
+    stamp = datetime(2026, 12, 18, 18, tzinfo=timezone.utc)
+    db.add_all([
+        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+            entity_id="p-1", entity_name="Jordan Example", metric="points_per_game",
+            value_number=18.5, unit="points", source="test-feed", source_record_id="p1-ppg-old",
+            observed_at=stamp, context={"season": 2026}),
+        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+            entity_id="p-1", entity_name="Jordan Example", metric="points_per_game",
+            value_number=20.2, unit="points", source="test-feed", source_record_id="p1-ppg-new",
+            observed_at=stamp + timedelta(hours=1), context={"season": 2026}),
+        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+            entity_id="p-1", entity_name="Jordan Example", metric="rebounds_per_game",
+            value_number=7.1, unit="rebounds", source="test-feed", source_record_id="p1-rpg",
+            observed_at=stamp, context={"season": 2026}),
+        DataObservation(sport="basketball", league="ncaab", entity_type="player",
+            entity_id="t-1", entity_name="Jordan Team", metric="points_per_game",
+            value_number=75, unit="points", source="test-feed", source_record_id="team-ppg",
+            observed_at=stamp, context={}),
+    ])
+    db.commit()
+    db.close()
+    response = client.get("/api/data/players", params={"q": "Jordan", "sport": "basketball"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["players_found"] == 1
+    player = data["players"][0]
+    assert player["player_id"] == "p-1"
+    assert player["metric_count"] == 2
+    ppg = next(metric for metric in player["metrics"] if metric["metric"] == "points_per_game")
+    assert ppg["value_number"] == 20.2
+    assert ppg["source"] == "test-feed"
+    assert "not zero" in data["data_note"]
+
+
+def test_player_observation_search_requires_two_characters():
+    response = client.get("/api/data/players", params={"q": "a"})
+    assert response.status_code == 422
