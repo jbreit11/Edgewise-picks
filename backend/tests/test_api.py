@@ -5007,6 +5007,10 @@ def test_nfl_touchdown_research_aggregates_rushing_and_receiving_and_excludes_fu
     assert payload["position_counts"]["WR"] == 1
     assert player["historical_td_scoring_rate_pct"] == 37.5
     assert player["last_five_tds"] == 4
+    assert player["last_five_games_with_td"] == 3
+    assert player["last_five_scoring_rate_pct"] == 60.0
+    assert player["last_ten_games_with_td"] == 3
+    assert player["last_ten_scoring_rate_pct"] == 37.5
     assert "not an anytime-touchdown probability" in payload["warning"]
 
 
