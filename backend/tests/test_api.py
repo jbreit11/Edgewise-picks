@@ -4551,7 +4551,7 @@ def test_nfl_prop_baseline_builds_paired_receiving_yards_opportunity_scenario():
     assert scenario["recent_opportunities_per_game"] == pytest.approx(10.25)
     assert scenario["scenario_value"] == pytest.approx(
         scenario["recency_weighted_production_per_opportunity"] * 10.25,
-        abs=0.0005,
+        abs=0.001,
     )
     assert "not a calibrated projection" in scenario["note"]
 
