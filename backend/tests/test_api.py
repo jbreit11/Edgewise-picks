@@ -4953,3 +4953,59 @@ def test_nfl_prop_baseline_estimate_is_available_without_a_sportsbook_line():
     assert estimate["historical_weighted_over_rate_pct"] is None
     assert estimate["historical_weighted_under_rate_pct"] is None
     assert estimate["line_gap"] is None
+
+
+def test_nfl_player_projection_leaderboard_ranks_receivers_from_targets_and_yards():
+    from app.models import DataObservation
+
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    with TestingSessionLocal() as db:
+        for player_id, name, yards_per_target in (
+            ("leader-wr", "High Usage Receiver", 10.0),
+            ("second-wr", "Second Receiver", 6.0),
+        ):
+            for index in range(8):
+                kickoff = base - timedelta(days=7 * index)
+                common = {
+                    "sport": "nfl", "league": "NFL", "entity_type": "player",
+                    "entity_id": player_id, "entity_name": name,
+                    "unit": "count", "source": "nflverse",
+                    "event_key": f"nfl:{player_id}-game-{index}",
+                    "event_start_at": kickoff,
+                    "observed_at": kickoff + timedelta(hours=4),
+                    "context": {"stat_scope": "game", "position": "WR"},
+                }
+                db.add(DataObservation(
+                    **common, metric="receiving_yards",
+                    value_number=yards_per_target * 8,
+                    source_record_id=f"{player_id}-yards-{index}",
+                ))
+                db.add(DataObservation(
+                    **common, metric="targets", value_number=8,
+                    source_record_id=f"{player_id}-targets-{index}",
+                ))
+        db.commit()
+
+    response = client.get(
+        "/api/analysis/nfl-player-projections",
+        params={"metric": "receiving_yards", "limit": 10},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["model_status"] == "research_only_not_betting_recommendations"
+    assert data["eligible_players_before_limit"] == 2
+    assert data["players"][0]["player_id"] == "leader-wr"
+    assert data["players"][0]["rank"] == 1
+    assert data["players"][0]["estimated_value"] == pytest.approx(80.0)
+    assert data["players"][0]["opportunity_metric"] == "targets"
+    assert data["players"][0]["paired_games"] == 8
+    assert "probability" not in data["players"][0]
+    assert "not calibrated" in data["warning"]
+
+
+def test_nfl_player_projection_leaderboard_rejects_unsupported_metrics():
+    response = client.get(
+        "/api/analysis/nfl-player-projections",
+        params={"metric": "receiving_tds"},
+    )
+    assert response.status_code == 422
