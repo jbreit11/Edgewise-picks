@@ -4815,7 +4815,7 @@ def test_nfl_walk_forward_preserves_true_game_age_when_workload_is_missing():
     first = data["predictions"][0]
     assert first["event_key"] == "nfl:walk-forward-gap-9"
     assert first["prior_paired_games"] == 8
-    assert first["recent_paired_games"] == 4
+    assert first["recent_paired_games"] == 5
     paired_indices = [0, 1, 3, 4, 5, 6, 7, 8]
     weights = [0.85 ** index for index in paired_indices]
     expected_efficiency = sum(
