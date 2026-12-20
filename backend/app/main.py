@@ -1502,6 +1502,142 @@ def backtest_nfl_opportunity_scenarios(
     }
 
 
+@app.get("/api/analysis/nfl-player-projections")
+def get_nfl_player_projections(
+    metric: str = Query(default="receiving_yards", min_length=1, max_length=100),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Rank research-only NFL yardage scenarios from game-level production and usage."""
+    normalized_metric = metric.strip().lower()
+    opportunity_candidates = {
+        "receiving_yards": ["targets"],
+        "rushing_yards": ["carries", "rushing_attempts"],
+    }.get(normalized_metric)
+    if opportunity_candidates is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Supported metrics: receiving_yards and rushing_yards.",
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.sport == "nfl",
+            DataObservation.entity_type == "player",
+            DataObservation.metric.in_([normalized_metric, *opportunity_candidates]),
+            DataObservation.event_key.is_not(None),
+            DataObservation.event_start_at.is_not(None),
+            DataObservation.event_start_at < now_utc,
+            DataObservation.observed_at < now_utc,
+            DataObservation.value_number.is_not(None),
+            DataObservation.context["stat_scope"].as_string() == "game",
+        ).order_by(
+            DataObservation.entity_id.asc(),
+            DataObservation.event_start_at.desc(),
+            DataObservation.observed_at.desc(),
+            DataObservation.id.desc(),
+        )
+    ).scalars().all()
+
+    # Retain the latest known value for each player's event and metric.
+    latest = {}
+    names = {}
+    positions = {}
+    for row in rows:
+        player_id = str(row.entity_id)
+        event_key = str(row.event_key)
+        metric_key = row.metric
+        key = (player_id, event_key, metric_key)
+        if key in latest:
+            continue
+        latest[key] = (row, float(row.value_number))
+        names[player_id] = row.entity_name or player_id
+        position = (row.context or {}).get("position")
+        if position:
+            positions[player_id] = str(position).upper()
+
+    player_ids = sorted({key[0] for key in latest})
+    ranked = []
+    excluded_insufficient_production = 0
+    excluded_insufficient_usage = 0
+    for player_id in player_ids:
+        production_rows = [
+            (row, value) for (pid, _, metric_key), (row, value) in latest.items()
+            if pid == player_id and metric_key == normalized_metric
+        ]
+        production_rows.sort(key=lambda item: (as_utc(item[0].event_start_at), as_utc(item[0].observed_at)), reverse=True)
+        if len(production_rows) < 8:
+            excluded_insufficient_production += 1
+            continue
+
+        paired_options = []
+        for opportunity_metric in opportunity_candidates:
+            pairs = []
+            for production_row, production in production_rows:
+                opportunity = latest.get((player_id, str(production_row.event_key), opportunity_metric))
+                if opportunity is not None and opportunity[1] > 0 and production >= 0:
+                    pairs.append((production_row, production, opportunity[1]))
+            paired_options.append((opportunity_metric, pairs))
+        opportunity_metric, pairs = max(paired_options, key=lambda item: len(item[1]))
+        if len(pairs) < 8:
+            excluded_insufficient_usage += 1
+            continue
+
+        recent_pairs = pairs[:5]
+        if len(recent_pairs) < 3:
+            excluded_insufficient_usage += 1
+            continue
+        pair_weights = [
+            0.85 ** next(
+                index for index, (production_row, _) in enumerate(production_rows)
+                if production_row.event_key == row.event_key
+            )
+            for row, _, _ in pairs
+        ]
+        weight_total = sum(pair_weights)
+        efficiency = sum(
+            (production / opportunity) * weight
+            for (_, production, opportunity), weight in zip(pairs, pair_weights)
+        ) / weight_total
+        recent_usage = sum(opportunity for _, _, opportunity in recent_pairs) / len(recent_pairs)
+        estimate = efficiency * recent_usage
+        ranked.append({
+            "player_id": player_id,
+            "player_name": names.get(player_id, player_id),
+            "position": positions.get(player_id),
+            "metric": normalized_metric,
+            "opportunity_metric": opportunity_metric,
+            "estimated_value": round(estimate, 2),
+            "recency_weighted_efficiency_per_opportunity": round(efficiency, 4),
+            "recent_opportunities_per_game": round(recent_usage, 2),
+            "production_games": len(production_rows),
+            "paired_games": len(pairs),
+            "recent_paired_games": len(recent_pairs),
+            "latest_game_at": as_utc(production_rows[0][0].event_start_at).isoformat(),
+            "method": "Recency-weighted production per opportunity multiplied by average opportunity volume in the latest five paired games.",
+        })
+
+    ranked.sort(key=lambda item: (-item["estimated_value"], item["player_name"].lower()))
+    for index, item in enumerate(ranked[:limit], start=1):
+        item["rank"] = index
+    return {
+        "sport": "nfl",
+        "metric": normalized_metric,
+        "generated_at": now_utc.isoformat(),
+        "players_ranked": len(ranked[:limit]),
+        "eligible_players_before_limit": len(ranked),
+        "excluded_insufficient_production": excluded_insufficient_production,
+        "excluded_insufficient_usage": excluded_insufficient_usage,
+        "minimum_production_games": 8,
+        "minimum_paired_usage_games": 8,
+        "recent_usage_window": 5,
+        "players": ranked[:limit],
+        "model_status": "research_only_not_betting_recommendations",
+        "warning": "These are opportunity-based yardage scenarios, not calibrated forecasts or betting probabilities. Rankings depend on ingested game-log coverage and do not adjust for upcoming opponent, injuries, weather, pace, role changes, or sportsbook prices. No betting edge or profitability is implied.",
+    }
+
+
 @app.get("/api/data/players/{player_id}/prop-baseline")
 def get_player_prop_baseline(
     player_id: str = Path(min_length=1, max_length=120),
