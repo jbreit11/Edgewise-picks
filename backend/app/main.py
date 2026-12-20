@@ -1832,9 +1832,12 @@ def get_nfl_touchdown_research(
         if len(games) < 8:
             excluded_insufficient_games += 1
             continue
-        totals = [game["rushing_tds"] + game["receiving_tds"] for game in games]
+        rushing_totals = [game["rushing_tds"] for game in games]
+        receiving_totals = [game["receiving_tds"] for game in games]
+        totals = [rushing + receiving for rushing, receiving in zip(rushing_totals, receiving_totals)]
         weights = [0.85 ** index for index in range(len(totals))]
-        weighted_td_per_game = sum(value * weight for value, weight in zip(totals, weights)) / sum(weights)
+        weight_sum = sum(weights)
+        weighted_td_per_game = sum(value * weight for value, weight in zip(totals, weights)) / weight_sum
         scored_games = sum(value > 0 for value in totals)
         recent = totals[:5]
         ranked.append({
@@ -1842,6 +1845,8 @@ def get_nfl_touchdown_research(
             "player_name": names.get(player_id, player_id),
             "position": positions.get(player_id),
             "games_sampled": len(games),
+            "total_rushing_tds": round(sum(rushing_totals), 2),
+            "total_receiving_tds": round(sum(receiving_totals), 2),
             "total_rushing_receiving_tds": round(sum(totals), 2),
             "td_per_game": round(sum(totals) / len(totals), 3),
             "recency_weighted_td_per_game": round(weighted_td_per_game, 3),
@@ -1852,14 +1857,23 @@ def get_nfl_touchdown_research(
             "latest_game_at": as_utc(games[0]["row"].event_start_at).isoformat(),
         })
 
-    ranked.sort(key=lambda item: (-item["recency_weighted_td_per_game"], -item["historical_td_scoring_rate_pct"], item["player_name"].lower()))
-    for index, item in enumerate(ranked[:limit], start=1):
+    rank_key = lambda item: (-item["recency_weighted_td_per_game"], -item["historical_td_scoring_rate_pct"], item["player_name"].lower())
+    ranked.sort(key=rank_key)
+    position_ranks = {}
+    for item in ranked:
+        position = item.get("position") or "UNK"
+        position_ranks.setdefault(position, []).append(item)
+    for index, item in enumerate(ranked, start=1):
         item["rank"] = index
+    for position_players in position_ranks.values():
+        for index, item in enumerate(sorted(position_players, key=rank_key), start=1):
+            item["position_rank"] = index
     return {
         "sport": "nfl",
         "generated_at": now_utc.isoformat(),
         "players_ranked": len(ranked[:limit]),
         "eligible_players_before_limit": len(ranked),
+        "position_counts": {position: len(players) for position, players in position_ranks.items()},
         "excluded_insufficient_games": excluded_insufficient_games,
         "minimum_games": 8,
         "players": ranked[:limit],
