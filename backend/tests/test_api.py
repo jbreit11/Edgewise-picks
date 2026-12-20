@@ -4774,3 +4774,50 @@ def test_nfl_walk_forward_chooses_rushing_opportunity_feed_with_best_coverage():
     assert data["evaluation_count"] == 1
     assert data["predictions"][0]["opportunity_metric"] == "rushing_attempts"
     assert data["predictions"][0]["prior_paired_games"] == 8
+
+def test_nfl_walk_forward_preserves_true_game_age_when_workload_is_missing():
+    from app.models import DataObservation
+
+    base = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for index in range(10):
+            kickoff = base + timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "walk-forward-gap-runner", "entity_name": "Gap Runner",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:walk-forward-gap-{index}", "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            }
+            db.add(DataObservation(
+                **common, metric="rushing_yards", value_number=20 + index * 10,
+                source_record_id=f"walk-forward-gap-yards-{index}",
+            ))
+            # One older workload gap must not compress the age of later pairs.
+            if index != 2:
+                db.add(DataObservation(
+                    **common, metric="rushing_attempts", value_number=10,
+                    source_record_id=f"walk-forward-gap-attempts-{index}",
+                ))
+        db.commit()
+
+    response = client.get(
+        "/api/backtest/nfl-opportunity-scenarios",
+        params={"player_id": "walk-forward-gap-runner", "metric": "rushing_yards"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["evaluation_count"] == 2
+    first = data["predictions"][0]
+    assert first["event_key"] == "nfl:walk-forward-gap-9"
+    assert first["prior_paired_games"] == 8
+    assert first["recent_paired_games"] == 4
+    paired_indices = [0, 1, 3, 4, 5, 6, 7, 8]
+    weights = [0.85 ** index for index in paired_indices]
+    expected_efficiency = sum(
+        ((20 + index * 10) / 10) * weight
+        for index, weight in zip(paired_indices, weights)
+    ) / sum(weights)
+    assert first["opportunity_scenario"] == round(expected_efficiency * 10, 3)
+
