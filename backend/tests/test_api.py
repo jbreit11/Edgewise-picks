@@ -4883,6 +4883,14 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
             bookmaker="TestBook", source="test", source_record_id="slate-total-old",
             snapshot_type="update", observed_at=kickoff - timedelta(days=10),
         ))
+        # Alternate total from the same bookmaker must remain a distinct quote.
+        db.add(MarketOddsSnapshot(
+            event_key="espn:nfl:nfl:slate-test-123", sport="nfl", league="NFL",
+            event_start_at=kickoff, market_type="total", market_name="Total",
+            selection="Over", line_value=45.5, odds_american=-115,
+            bookmaker="TestBook", source="test", source_record_id="slate-total-alt",
+            snapshot_type="update", observed_at=kickoff - timedelta(days=9),
+        ))
         for index in range(105):
             db.add(MarketOddsSnapshot(
                 event_key="espn:nfl:nfl:slate-test-123", sport="nfl", league="NFL",
@@ -4904,9 +4912,9 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
     assert event["venue"] == "Soldier Field"
     assert event["odds_coverage"]["has_moneyline"] is True
     assert event["odds_coverage"]["has_total"] is True
-    assert event["odds_coverage"]["stored_quote_count"] == 107
+    assert event["odds_coverage"]["stored_quote_count"] == 108
     assert event["odds_coverage"]["market_quote_counts"]["moneyline"] == 106
-    assert event["odds_coverage"]["market_quote_counts"]["total"] == 1
+    assert event["odds_coverage"]["market_quote_counts"]["total"] == 2
     assert event["odds_coverage"]["bookmakers_by_market"]["total"] == ["TestBook"]
     assert event["odds_coverage"]["newest_quote_at"] is not None
     assert event["odds_coverage"]["has_spread"] is False
