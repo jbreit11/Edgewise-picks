@@ -20,6 +20,8 @@ type PropSummary = { games: number; average: number | null; median: number | nul
 type PropBaseline = { requested_opponent_team_id?: string | null; requested_opponent_matchup_found?: boolean; recency_weighted_baseline?: { games_sampled: number; estimated_value: number; historical_weighted_over_rate_pct: number; historical_weighted_under_rate_pct: number; historical_weighted_push_rate_pct: number; weighted_standard_deviation: number; line_gap: number; line_distance_in_standard_deviations: number | null; one_sd_lower: number; one_sd_upper: number; note: string } | null; opportunity_scenario?: { production_metric: string; opportunity_metric: string; paired_games: number; recent_window_paired_games: number; recency_weighted_production_per_opportunity: number; recent_opportunities_per_game: number; scenario_value: number; note: string } | null; games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; workload_signals?: Record<string, { games_with_data: number; recent_window_games_with_data: number; previous_window_games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; comparison_ready: boolean; minimum_comparison_games_per_window: number; note: string }>; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
 type NflSlateEvent = { event_id: string; event_key: string; name: string; event_start_at: string | null; status: string; completed: boolean; home_team: { id: string; name: string | null; score: string | null }; away_team: { id: string; name: string | null; score: string | null }; venue: string | null; odds_coverage: { stored_quote_count: number; markets_available: string[]; has_moneyline: boolean; has_spread: boolean; has_total: boolean }; model_status: string };
 type NflSlate = { sport: string; date: string | null; provider: string | null; checked_at: string | null; events: NflSlateEvent[]; event_count: number; events_with_any_stored_odds: number; warning: string };
+type NflPlayerProjection = { rank: number; player_id: string; player_name: string; position: string | null; metric: string; opportunity_metric: string; estimated_value: number; recency_weighted_efficiency_per_opportunity: number; recent_opportunities_per_game: number; production_games: number; paired_games: number; recent_paired_games: number; latest_game_at: string; method: string };
+type NflProjectionBoard = { metric: string; generated_at: string; players_ranked: number; eligible_players_before_limit: number; excluded_insufficient_production: number; excluded_insufficient_usage: number; minimum_production_games: number; minimum_paired_usage_games: number; recent_usage_window: number; players: NflPlayerProjection[]; model_status: string; warning: string };
 
 type NflOpportunityBacktest = { evaluation_count: number; baseline: { mae: number | null; rmse: number | null; mean_error: number | null }; opportunity_scenario: { mae: number | null; rmse: number | null; mean_error: number | null }; comparison: { mae_improvement_pct: number | null; opportunity_lower_error_games: number; baseline_lower_or_equal_error_games: number; interpretation: string }; skipped_targets: Record<string, number>; predictions: { event_key: string; actual: number; recency_weighted_baseline: number; opportunity_scenario: number; opportunity_metric: string; feature_cutoff: string }[]; warning: string; methodology: string };
 type FantasyBaseline = { scoring: string; games_available: number; average_stat_metric_coverage_percent: number | null; opportunity_usage: Record<string, { games_with_data: number; last_5_average: number | null; last_10_average: number | null; previous_5_average: number | null; recent_change: number | null; metric_unit: string }>; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
@@ -237,6 +239,11 @@ export default function SportsDataCenter() {
   const [nflSlate, setNflSlate] = useState<NflSlate | null>(null);
   const [nflSlateLoading, setNflSlateLoading] = useState(false);
   const [nflSlateError, setNflSlateError] = useState('');
+  const [nflProjectionMetric, setNflProjectionMetric] = useState('receiving_yards');
+  const [nflProjectionPosition, setNflProjectionPosition] = useState('all');
+  const [nflProjectionBoard, setNflProjectionBoard] = useState<NflProjectionBoard | null>(null);
+  const [nflProjectionLoading, setNflProjectionLoading] = useState(false);
+  const [nflProjectionError, setNflProjectionError] = useState('');
 
 
   async function searchPlayers() {
@@ -339,6 +346,19 @@ export default function SportsDataCenter() {
     finally { setNflSlateLoading(false); }
   }
 
+  async function loadNflPlayerProjections() {
+    if (!API_BASE) { setNflProjectionError('The backend must be hosted before player projections can load.'); return; }
+    setNflProjectionLoading(true); setNflProjectionError('');
+    try {
+      const params = new URLSearchParams({metric: nflProjectionMetric, limit: '100'});
+      const response = await fetch(API_BASE + '/api/analysis/nfl-player-projections?' + params.toString());
+      if (!response.ok) throw new Error('NFL player projections failed (' + response.status + ').');
+      const payload = await response.json();
+      setNflProjectionBoard({ ...payload, players: Array.isArray(payload.players) ? payload.players : [] });
+    } catch (err) { setNflProjectionError(err instanceof Error ? err.message : 'Could not load NFL player projections.'); }
+    finally { setNflProjectionLoading(false); }
+  }
+
   async function loadScoreboard() {
     if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
     setLoading(true); setError(''); setMessage(''); setQuotes({});
@@ -415,6 +435,26 @@ export default function SportsDataCenter() {
           </tr>)}
         </tbody></table></div> : <p className="muted smallnote">No NFL games were returned for this date.</p>}
         <p className="muted smallnote">{nflSlate.warning}</p>
+      </div>}
+    </div>
+    <div className="panel nfl-projection-panel">
+      <div className="panelhead"><div><h3>NFL player yardage board</h3><p className="muted smallnote">Opportunity-based research rankings from stored game logs. No touchdown probabilities or betting picks are generated.</p></div>
+        <button type="button" onClick={loadNflPlayerProjections} disabled={nflProjectionLoading}>{nflProjectionLoading ? 'Building board…' : 'Load player board'}</button>
+      </div>
+      <div className="inline-controls">
+        <label className="field-label">Projection market <select value={nflProjectionMetric} onChange={event => setNflProjectionMetric(event.target.value)}><option value="receiving_yards">Receiving yards (WR / TE)</option><option value="rushing_yards">Rushing yards (RB)</option></select></label>
+        <label className="field-label">Position <select value={nflProjectionPosition} onChange={event => setNflProjectionPosition(event.target.value)}><option value="all">All positions</option><option value="WR">WR</option><option value="TE">TE</option><option value="RB">RB</option></select></label>
+      </div>
+      {nflProjectionError && <p className="error">{nflProjectionError}</p>}
+      {nflProjectionBoard && <div className="nfl-projection-results">
+        <p className="muted smallnote">{nflProjectionBoard.eligible_players_before_limit} eligible players · {nflProjectionBoard.excluded_insufficient_production} excluded for fewer than 8 production games · {nflProjectionBoard.excluded_insufficient_usage} excluded for insufficient usage data.</p>
+        {(() => {
+          const visible = nflProjectionBoard.players.filter(player => nflProjectionPosition === 'all' || player.position === nflProjectionPosition);
+          return visible.length ? <div className="tablewrap"><table><thead><tr><th>Rank</th><th>Player</th><th>Position</th><th>Yard estimate</th><th>Recent usage / game</th><th>Games</th><th>Usage sample</th></tr></thead><tbody>
+            {visible.map(player => <tr key={player.player_id}><td>{player.rank}</td><td><strong>{player.player_name}</strong></td><td>{player.position || '—'}</td><td>{player.estimated_value.toFixed(1)}</td><td>{player.recent_opportunities_per_game.toFixed(1)} {player.opportunity_metric}</td><td>{player.production_games}</td><td>{player.paired_games}</td></tr>)}
+          </tbody></table></div> : <p className="muted smallnote">No players match this position filter in the returned sample.</p>;
+        })()}
+        <p className="muted smallnote">{nflProjectionBoard.warning}</p>
       </div>}
     </div>
     <div className="panel odds-health-panel">
