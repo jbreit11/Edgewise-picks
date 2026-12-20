@@ -1661,6 +1661,35 @@ def test_nfl_injury_rows_normalize_player_status_and_provenance():
     assert by_metric["injury_status"]["source"] == "nflverse"
 
 
+def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
+    rows = data_sources.normalize_nfl_rows("play_by_play", [
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+         "posteam": "GB", "defteam": "CHI", "yardline_100": 18,
+         "goal_to_go": 0, "pass_attempt": 1, "receiver_player_id": "WR1",
+         "receiver_player_name": "Wide Receiver"},
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+         "posteam": "GB", "defteam": "CHI", "yardline_100": 4,
+         "goal_to_go": 1, "pass_attempt": 1, "receiver_player_id": "WR1",
+         "receiver_player_name": "Wide Receiver"},
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+         "posteam": "GB", "defteam": "CHI", "yardline_100": 2,
+         "goal_to_go": 1, "rush_attempt": 1, "rusher_player_id": "RB1",
+         "rusher_player_name": "Running Back"},
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+         "posteam": "GB", "defteam": "CHI", "yardline_100": 30,
+         "goal_to_go": 0, "pass_attempt": 1, "receiver_player_id": "WR1",
+         "receiver_player_name": "Wide Receiver"},
+    ], observed_at="2026-12-20T12:00:00+00:00")
+    values = {(row["entity_id"], row["metric"]): row["value_number"] for row in rows}
+    assert values[("WR1", "red_zone_targets")] == 2
+    assert values[("WR1", "inside_5_targets")] == 1
+    assert values[("WR1", "goal_to_go_targets")] == 1
+    assert values[("RB1", "red_zone_carries")] == 1
+    assert values[("RB1", "inside_5_carries")] == 1
+    assert values[("RB1", "goal_to_go_carries")] == 1
+    assert all(row["context"]["stat_scope"] == "game" for row in rows)
+
+
 def test_nfl_player_stats_normalize_numeric_metrics():
     rows = data_sources.normalize_nfl_rows("player_stats", [{
         "gsis_id": "player-2", "player_display_name": "Receiver",
