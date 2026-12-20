@@ -18,6 +18,7 @@ type PlayerGameLog = { event_key: string; game_date: string | null; opponent: st
 type PlayerProfile = { sport: string; league: string; player_id: string; player_name: string; metric_count: number; game_count: number; newest_observation_at: string | null; metrics: PlayerMetric[]; game_logs: PlayerGameLog[] };
 type PropSummary = { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null; hit_rate_over: number | null; hit_rate_under: number | null; push_rate: number | null };
 type PropBaseline = { requested_opponent_team_id?: string | null; requested_opponent_matchup_found?: boolean; recency_weighted_baseline?: { games_sampled: number; estimated_value: number; historical_weighted_over_rate_pct: number; historical_weighted_under_rate_pct: number; historical_weighted_push_rate_pct: number; weighted_standard_deviation: number; line_gap: number; line_distance_in_standard_deviations: number | null; one_sd_lower: number; one_sd_upper: number; note: string } | null; opportunity_scenario?: { production_metric: string; opportunity_metric: string; paired_games: number; recent_window_paired_games: number; recency_weighted_production_per_opportunity: number; recent_opportunities_per_game: number; scenario_value: number; note: string } | null; games_available: number; line: number | null; last_5: PropSummary; last_10: PropSummary; all_returned_games: PropSummary; consistency: { sample_games: number; sample_standard_deviation: number | null; coefficient_of_variation_pct: number | null; current_over_streak: number | null; note: string }; recent_trend: { recent_5_average: number; previous_5_average: number; difference: number; direction: string; comparison_games: number } | null; opponent_splits: (PropSummary & { opponent_team_id: string | null; opponent_team: string; home_away: string })[]; opponent_defense?: { team_id: string; team: string; games_sampled: number; offensive_production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }>; note: string }[]; opponent_position_defense?: { team_id: string; team: string; positions: { position: string; games_sampled: number; production_allowed: Record<string, { games: number; average_allowed: number | null; last_5_average: number | null }> }[]; note: string }[]; game_context: { event_key: string; game_date: string | null; opponent_team: string | null; home_away: string | null; stadium: string | null; roof: string | null; surface: string | null; temperature_f: number | null; wind_mph: number | null }[]; player_availability: Record<string, { value: string | number | null; observed_at: string; source: string }>; workload: { metric: string; games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; note: string } | null; workload_signals?: Record<string, { games_with_data: number; recent_window_games_with_data: number; previous_window_games_with_data: number; last_5_average: number | null; previous_5_average: number | null; difference: number | null; direction: string | null; comparison_ready: boolean; minimum_comparison_games_per_window: number; note: string }>; games: { event_key: string; value: number; observed_at: string; game_date: string | null; source: string }[]; data_note: string };
+type NflOpportunityBacktest = { evaluation_count: number; baseline: { mae: number | null; rmse: number | null; mean_error: number | null }; opportunity_scenario: { mae: number | null; rmse: number | null; mean_error: number | null }; skipped_targets: Record<string, number>; predictions: { event_key: string; actual: number; recency_weighted_baseline: number; opportunity_scenario: number; opportunity_metric: string; feature_cutoff: string }[]; warning: string; methodology: string };
 type FantasyBaseline = { scoring: string; games_available: number; average_stat_metric_coverage_percent: number | null; opportunity_usage: Record<string, { games_with_data: number; last_5_average: number | null; last_10_average: number | null; previous_5_average: number | null; recent_change: number | null; metric_unit: string }>; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
 
 const API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
@@ -223,6 +224,9 @@ export default function SportsDataCenter() {
   const [propBaselines, setPropBaselines] = useState<Record<string, PropBaseline>>({});
   const [propLoading, setPropLoading] = useState<string | null>(null);
   const [propError, setPropError] = useState('');
+  const [nflBacktests, setNflBacktests] = useState<Record<string, NflOpportunityBacktest>>({});
+  const [nflBacktestLoading, setNflBacktestLoading] = useState<string | null>(null);
+  const [nflBacktestError, setNflBacktestError] = useState('');
   const [fantasyBaselines, setFantasyBaselines] = useState<Record<string, FantasyBaseline>>({});
   const [fantasyScoring, setFantasyScoring] = useState('ppr');
   const [fantasyLoading, setFantasyLoading] = useState<string | null>(null);
@@ -262,6 +266,21 @@ export default function SportsDataCenter() {
     finally { setPropLoading(null); }
   }
 
+
+  async function loadNflOpportunityBacktest(player: PlayerProfile, metric: string) {
+    if (player.sport !== 'nfl') return;
+    if (!API_BASE) { setNflBacktestError('The backend must be hosted before NFL validation can run.'); return; }
+    const key = player.player_id + ':' + metric;
+    setNflBacktestLoading(key); setNflBacktestError('');
+    try {
+      const params = new URLSearchParams({player_id: player.player_id, metric});
+      const response = await fetch(API_BASE + '/api/backtest/nfl-opportunity-scenarios?' + params.toString());
+      if (!response.ok) throw new Error('NFL walk-forward validation failed (' + response.status + ').');
+      const data = await response.json();
+      setNflBacktests(previous => ({...previous, [key]: data}));
+    } catch (err) { setNflBacktestError(err instanceof Error ? err.message : 'Could not run NFL validation.'); }
+    finally { setNflBacktestLoading(null); }
+  }
 
   async function loadFantasyBaseline(player: PlayerProfile) {
     if (player.sport !== 'nfl') return;
@@ -511,6 +530,33 @@ export default function SportsDataCenter() {
               <article><small>PRODUCTION PER OPPORTUNITY</small><strong>{baseline.opportunity_scenario.recency_weighted_production_per_opportunity}</strong><small>Recency-weighted historical rate</small></article>
             </div>}
             {baseline.opportunity_scenario && <p className="muted smallnote">{baseline.opportunity_scenario.note}</p>}
+            {player.sport === 'nfl' && ['receiving_yards', 'rushing_yards', 'passing_yards'].includes(selectedPropMetric(player, propMetric)) && <div className="player-prop-tool">
+              <h4>Walk-forward model validation</h4>
+              <p className="muted smallnote">Compares historical production estimates with the opportunity-based scenario using only information available before each game's kickoff.</p>
+              <button type="button" disabled={nflBacktestLoading === player.player_id + ':' + selectedPropMetric(player, propMetric)} onClick={() => loadNflOpportunityBacktest(player, selectedPropMetric(player, propMetric))}>
+                {nflBacktestLoading === player.player_id + ':' + selectedPropMetric(player, propMetric) ? 'Validating…' : 'Compare historical prediction errors'}
+              </button>
+              {nflBacktestError && <p className="error">{nflBacktestError}</p>}
+              {nflBacktests[player.player_id + ':' + selectedPropMetric(player, propMetric)] && (() => {
+                const validation = nflBacktests[player.player_id + ':' + selectedPropMetric(player, propMetric)];
+                return <>
+                  <div className="stats">
+                    <article><small>GAMES EVALUATED</small><strong>{validation.evaluation_count}</strong><small>Chronological out-of-sample predictions</small></article>
+                    <article><small>BASELINE MAE</small><strong>{validation.baseline.mae ?? '—'}</strong><small>Average absolute stat error</small></article>
+                    <article><small>OPPORTUNITY MAE</small><strong>{validation.opportunity_scenario.mae ?? '—'}</strong><small>Average absolute stat error</small></article>
+                    <article><small>BASELINE RMSE</small><strong>{validation.baseline.rmse ?? '—'}</strong><small>Penalizes larger misses</small></article>
+                    <article><small>OPPORTUNITY RMSE</small><strong>{validation.opportunity_scenario.rmse ?? '—'}</strong><small>Penalizes larger misses</small></article>
+                  </div>
+                  <p className="muted smallnote">{validation.methodology}</p>
+                  <p className="muted smallnote">{validation.warning}</p>
+                  {validation.predictions.length > 0 && <details><summary>Review individual historical predictions</summary>
+                    <div className="tablewrap"><table><thead><tr><th>Game</th><th>Actual</th><th>Baseline</th><th>Opportunity</th><th>Workload</th></tr></thead><tbody>
+                      {validation.predictions.map(item => <tr key={item.event_key}><td>{item.event_key}</td><td>{item.actual}</td><td>{item.recency_weighted_baseline}</td><td>{item.opportunity_scenario}</td><td>{item.opportunity_metric.replaceAll('_', ' ')}</td></tr>)}
+                    </tbody></table></div>
+                  </details>}
+                </>;
+              })()}
+            </div>}
             {baseline.workload_signals && Object.keys(baseline.workload_signals).length > 0 && <div className="tablewrap">
               <h4>Workload signals · tracked separately</h4>
               <table><thead><tr><th>Metric</th><th>Last 5 avg</th><th>Prior 5 avg</th><th>Change</th><th>Coverage</th></tr></thead><tbody>
