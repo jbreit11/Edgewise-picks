@@ -1423,14 +1423,34 @@ def backtest_nfl_opportunity_scenarios(
             "mean_error": round(sum(errors) / len(errors), 3),
         }
 
+    baseline_errors = error_summary("recency_weighted_baseline")
+    opportunity_errors = error_summary("opportunity_scenario")
+    baseline_mae = baseline_errors["mae"]
+    opportunity_mae = opportunity_errors["mae"]
+    mae_improvement_pct = (
+        round((baseline_mae - opportunity_mae) / baseline_mae * 100, 2)
+        if baseline_mae is not None and baseline_mae > 0 and opportunity_mae is not None
+        else None
+    )
+    opportunity_lower_error_games = sum(
+        abs(item["opportunity_scenario"] - item["actual"])
+        < abs(item["recency_weighted_baseline"] - item["actual"])
+        for item in predictions
+    )
     return {
         "player_id": player_id,
         "sport": "nfl",
         "metric": normalized_metric,
         "opportunity_metric_options": opportunity_candidates,
         "evaluation_count": len(predictions),
-        "baseline": error_summary("recency_weighted_baseline"),
-        "opportunity_scenario": error_summary("opportunity_scenario"),
+        "baseline": baseline_errors,
+        "opportunity_scenario": opportunity_errors,
+        "comparison": {
+            "mae_improvement_pct": mae_improvement_pct,
+            "opportunity_lower_error_games": opportunity_lower_error_games,
+            "baseline_lower_or_equal_error_games": len(predictions) - opportunity_lower_error_games,
+            "interpretation": "Positive MAE improvement means the opportunity scenario had lower average absolute error; negative means it performed worse. This is descriptive and not a betting edge."
+        },
         "skipped_targets": skipped,
         "predictions": predictions,
         "methodology": "Walk-forward by target kickoff. Each feature observation must have both an earlier event start and observed_at strictly before the target kickoff. The first eligible forecast requires at least five prior production games, eight paired opportunity games, and three recent paired games.",
