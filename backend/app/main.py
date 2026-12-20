@@ -1304,12 +1304,12 @@ def backtest_nfl_opportunity_scenarios(
     stat error, not betting ROI or calibrated probabilities.
     """
     normalized_metric = metric.strip().lower()
-    opportunity_metric = {
-        "receiving_yards": "targets",
-        "rushing_yards": "carries",
-        "passing_yards": "passing_attempts",
+    opportunity_candidates = {
+        "receiving_yards": ["targets"],
+        "rushing_yards": ["carries", "rushing_attempts"],
+        "passing_yards": ["passing_attempts"],
     }.get(normalized_metric)
-    if opportunity_metric is None:
+    if opportunity_candidates is None:
         raise HTTPException(status_code=422, detail="Supported metrics: receiving_yards, rushing_yards, passing_yards.")
 
     rows = db.execute(
@@ -1317,7 +1317,7 @@ def backtest_nfl_opportunity_scenarios(
             DataObservation.sport == "nfl",
             DataObservation.entity_type == "player",
             DataObservation.entity_id == player_id,
-            DataObservation.metric.in_([normalized_metric, opportunity_metric]),
+            DataObservation.metric.in_([normalized_metric, *opportunity_candidates]),
             DataObservation.event_key.is_not(None),
             DataObservation.event_start_at.is_not(None),
             DataObservation.value_number.is_not(None),
@@ -1370,13 +1370,18 @@ def backtest_nfl_opportunity_scenarios(
         baseline_weight = sum(weight for _, weight in weighted_values)
         baseline_prediction = sum(value * weight for value, weight in weighted_values) / baseline_weight
 
-        paired = [
-            (row, float(row.value_number),
-             float(prior_by_event_metric[(row.event_key, opportunity_metric)].value_number))
-            for row in prior_games
-            if (row.event_key, opportunity_metric) in prior_by_event_metric
-            and float(prior_by_event_metric[(row.event_key, opportunity_metric)].value_number) > 0
-        ]
+        candidate_pairs = {}
+        for candidate in opportunity_candidates:
+            candidate_pairs[candidate] = [
+                (row, float(row.value_number),
+                 float(prior_by_event_metric[(row.event_key, candidate)].value_number))
+                for row in prior_games
+                if (row.event_key, candidate) in prior_by_event_metric
+                and float(prior_by_event_metric[(row.event_key, candidate)].value_number) > 0
+            ]
+        opportunity_metric, paired = max(
+            candidate_pairs.items(), key=lambda item: len(item[1])
+        )
         if len(paired) < 8:
             skipped["insufficient_paired_opportunities"] += 1
             continue
@@ -1406,6 +1411,7 @@ def backtest_nfl_opportunity_scenarios(
             "prior_production_games": len(prior_games),
             "prior_paired_games": len(paired),
             "recent_paired_games": len(recent_paired),
+            "opportunity_metric": opportunity_metric,
             "feature_cutoff": cutoff.isoformat(),
         })
 
@@ -1423,7 +1429,7 @@ def backtest_nfl_opportunity_scenarios(
         "player_id": player_id,
         "sport": "nfl",
         "metric": normalized_metric,
-        "opportunity_metric": opportunity_metric,
+        "opportunity_metric_options": opportunity_candidates,
         "evaluation_count": len(predictions),
         "baseline": error_summary("recency_weighted_baseline"),
         "opportunity_scenario": error_summary("opportunity_scenario"),
