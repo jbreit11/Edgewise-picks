@@ -1887,6 +1887,9 @@ def test_matchup_analysis_compares_elo_to_no_vig_prices_only_with_history():
     assert result["home_team"]["history_status"] == "sufficient_sample"
     assert result["home_team"]["last_five_games"] == 5
     assert result["home_team"]["last_game_at"] is not None
+    assert result["home_team"]["days_since_last_game"] == 5.0
+    assert result["away_team"]["days_since_last_game"] == 5.0
+    assert result["history_coverage"]["rest_gap_days_home_minus_away"] == 0.0
     assert result["history_coverage"]["both_teams_meet_minimum"] is True
     assert result["history_coverage"]["limiting_team"] is None
     assert result["estimated_edge_percentage_points"] is not None
