@@ -1374,8 +1374,8 @@ def backtest_nfl_opportunity_scenarios(
         for candidate in opportunity_candidates:
             candidate_pairs[candidate] = [
                 (row, float(row.value_number),
-                 float(prior_by_event_metric[(row.event_key, candidate)].value_number))
-                for row in prior_games
+                 float(prior_by_event_metric[(row.event_key, candidate)].value_number), game_index)
+                for game_index, row in enumerate(prior_games)
                 if (row.event_key, candidate) in prior_by_event_metric
                 and float(prior_by_event_metric[(row.event_key, candidate)].value_number) > 0
             ]
@@ -1385,21 +1385,19 @@ def backtest_nfl_opportunity_scenarios(
         if len(paired) < 8:
             skipped["insufficient_paired_opportunities"] += 1
             continue
-        paired.sort(key=lambda item: (as_utc(item[0].event_start_at), item[0].event_key), reverse=True)
-        recent_paired = paired[:5]
+        # Keep the true game age: missing workload rows must not make older
+        # production/opportunity pairs look artificially recent.
+        recent_paired = [item for item in paired if item[3] < 5]
         if len(recent_paired) < 3:
             skipped["insufficient_paired_opportunities"] += 1
             continue
-        efficiency_weights = [
-            0.85 ** index for index in range(len(paired))
-        ]
         efficiency_weight_total = sum(
-            (production / opportunity) * weight
-            for (_, production, opportunity), weight in zip(paired, efficiency_weights)
+            (production / opportunity) * (0.85 ** game_index)
+            for _, production, opportunity, game_index in paired
         )
-        efficiency_weight = sum(efficiency_weights)
+        efficiency_weight = sum(0.85 ** game_index for _, _, _, game_index in paired)
         weighted_efficiency = efficiency_weight_total / efficiency_weight
-        recent_opportunity_average = sum(opportunity for _, _, opportunity in recent_paired) / len(recent_paired)
+        recent_opportunity_average = sum(opportunity for _, _, opportunity, _ in recent_paired) / len(recent_paired)
         scenario_prediction = weighted_efficiency * recent_opportunity_average
         actual = float(target.value_number)
         predictions.append({
