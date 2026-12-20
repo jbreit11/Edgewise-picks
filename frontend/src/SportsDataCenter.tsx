@@ -518,8 +518,8 @@ export default function SportsDataCenter() {
           const leaders = nflTouchdownBoard.players.filter(player => player.position === position).sort((a, b) => a.position_rank - b.position_rank).slice(0, 3);
           return <section key={position} className="nfl-td-position">
             <h4>Top {position}s <span className="muted smallnote">({nflTouchdownBoard.position_counts[position] || 0} qualified)</span></h4>
-            {leaders.length ? <div className="tablewrap"><table><thead><tr><th>Pos. rank</th><th>Player</th><th>Weighted TD / game</th><th>Receiving TDs</th><th>Rushing TDs</th><th>Scored in games</th><th>Last 5 TDs</th></tr></thead><tbody>
-              {leaders.map(player => <tr key={player.player_id}><td>{player.position_rank}</td><td><strong>{player.player_name}</strong></td><td>{player.recency_weighted_td_per_game.toFixed(2)}</td><td>{player.total_receiving_tds}</td><td>{player.total_rushing_tds}</td><td>{player.historical_td_scoring_rate_pct.toFixed(1)}%</td><td>{player.last_five_tds.toFixed(1)} ({player.last_five_games_with_td}/5)</td></tr>)}
+            {leaders.length ? <div className="tablewrap"><table><thead><tr><th>Pos. rank</th><th>Player</th><th>Weighted TD / game</th><th>Receiving TDs</th><th>Rushing TDs</th><th>Scored in games (all)</th><th>Last 5 scoring rate</th><th>Last 10 scoring rate</th><th>Last 5 TDs</th></tr></thead><tbody>
+              {leaders.map(player => <tr key={player.player_id}><td>{player.position_rank}</td><td><strong>{player.player_name}</strong></td><td>{player.recency_weighted_td_per_game.toFixed(2)}</td><td>{player.total_receiving_tds}</td><td>{player.total_rushing_tds}</td><td>{player.historical_td_scoring_rate_pct.toFixed(1)}%</td><td>{player.last_five_scoring_rate_pct.toFixed(1)}%</td><td>{player.last_ten_scoring_rate_pct.toFixed(1)}%</td><td>{player.last_five_tds.toFixed(1)} ({player.last_five_games_with_td}/5)</td></tr>)}
             </tbody></table></div> : <p className="muted smallnote">No {position} players meet the minimum game-level TD history requirement.</p>}
           </section>;
         })}
