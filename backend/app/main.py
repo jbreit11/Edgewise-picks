@@ -425,6 +425,20 @@ def analyze_matchup(
     away_elo = away["elo"] if away else 1500.0
     home_games = home["games_played"] if home else 0
     away_games = away["games_played"] if away else 0
+    home_history = {
+        "last_game_at": home["last_game_at"] if home else None,
+        "last_five_games": home["last_five_games"] if home else 0,
+        "last_five_win_rate_percent": home["last_five_win_rate_percent"] if home else None,
+        "last_five_average_point_differential": home["last_five_average_point_differential"] if home else None,
+        "history_status": "sufficient_sample" if home_games >= minimum_games else "insufficient_sample",
+    }
+    away_history = {
+        "last_game_at": away["last_game_at"] if away else None,
+        "last_five_games": away["last_five_games"] if away else 0,
+        "last_five_win_rate_percent": away["last_five_win_rate_percent"] if away else None,
+        "last_five_average_point_differential": away["last_five_average_point_differential"] if away else None,
+        "history_status": "sufficient_sample" if away_games >= minimum_games else "insufficient_sample",
+    }
     home_advantage = 55.0
     home_share = 1 / (1 + 10 ** ((away_elo - (home_elo + home_advantage)) / 400))
     draw_probability = rating_data["draw_rate_percent"] / 100 if sport == "soccer" else 0.0
@@ -459,9 +473,21 @@ def analyze_matchup(
         "sport": sport,
         "league": league,
         "home_team": {"team_id": home_team_id, "elo": round(home_elo, 1), "games_played": home_games,
+                      **home_history,
                       "model_win_probability_percent": round(home_probability * 100, 2) if enough_history else None},
         "away_team": {"team_id": away_team_id, "elo": round(away_elo, 1), "games_played": away_games,
+                      **away_history,
                       "model_win_probability_percent": round(away_probability * 100, 2) if enough_history else None},
+        "history_coverage": {
+            "minimum_games_per_team": minimum_games,
+            "home_games_available": home_games,
+            "away_games_available": away_games,
+            "both_teams_meet_minimum": enough_history,
+            "limiting_team": None if enough_history else (
+                "both" if home_games < minimum_games and away_games < minimum_games
+                else "home" if home_games < minimum_games else "away"
+            ),
+        },
         "draw_probability_percent": round(draw_probability * 100, 2) if sport == "soccer" else None,
         "historical_draw_rate_percent": rating_data["draw_rate_percent"] if sport == "soccer" else None,
         "home_advantage_elo_points": home_advantage,
