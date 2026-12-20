@@ -1768,6 +1768,106 @@ def get_nfl_player_projections(
     }
 
 
+@app.get("/api/analysis/nfl-touchdown-research")
+def get_nfl_touchdown_research(
+    limit: int = Query(default=100, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    """Rank historical rushing/receiving TD production; deliberately not a probability model."""
+    now_utc = datetime.now(timezone.utc)
+    rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.sport == "nfl",
+            DataObservation.entity_type == "player",
+            DataObservation.metric.in_(["rushing_tds", "receiving_tds"]),
+            DataObservation.event_key.is_not(None),
+            DataObservation.event_start_at.is_not(None),
+            DataObservation.event_start_at < now_utc,
+            DataObservation.observed_at < now_utc,
+            DataObservation.value_number.is_not(None),
+            DataObservation.context["stat_scope"].as_string() == "game",
+        ).order_by(
+            DataObservation.entity_id.asc(),
+            DataObservation.event_start_at.desc(),
+            DataObservation.observed_at.desc(),
+            DataObservation.id.desc(),
+        )
+    ).scalars().all()
+
+    latest = {}
+    names = {}
+    positions = {}
+    for row in rows:
+        player_id = str(row.entity_id)
+        event_key = str(row.event_key)
+        key = (player_id, event_key, row.metric)
+        if key in latest:
+            continue
+        value = float(row.value_number)
+        if not math.isfinite(value) or value < 0:
+            continue
+        latest[key] = (row, value)
+        names[player_id] = row.entity_name or player_id
+        position = (row.context or {}).get("position")
+        if position:
+            positions[player_id] = str(position).upper()
+
+    by_player = {}
+    for (player_id, event_key, metric), (row, value) in latest.items():
+        game = by_player.setdefault(player_id, {}).setdefault(
+            event_key, {"row": row, "rushing_tds": 0.0, "receiving_tds": 0.0}
+        )
+        game[metric] = value
+        if as_utc(row.event_start_at) > as_utc(game["row"].event_start_at):
+            game["row"] = row
+
+    ranked = []
+    excluded_insufficient_games = 0
+    for player_id, games_by_event in by_player.items():
+        games = sorted(
+            games_by_event.values(),
+            key=lambda item: (as_utc(item["row"].event_start_at), as_utc(item["row"].observed_at)),
+            reverse=True,
+        )
+        if len(games) < 8:
+            excluded_insufficient_games += 1
+            continue
+        totals = [game["rushing_tds"] + game["receiving_tds"] for game in games]
+        weights = [0.85 ** index for index in range(len(totals))]
+        weighted_td_per_game = sum(value * weight for value, weight in zip(totals, weights)) / sum(weights)
+        scored_games = sum(value > 0 for value in totals)
+        recent = totals[:5]
+        ranked.append({
+            "player_id": player_id,
+            "player_name": names.get(player_id, player_id),
+            "position": positions.get(player_id),
+            "games_sampled": len(games),
+            "total_rushing_receiving_tds": round(sum(totals), 2),
+            "td_per_game": round(sum(totals) / len(totals), 3),
+            "recency_weighted_td_per_game": round(weighted_td_per_game, 3),
+            "games_with_td": scored_games,
+            "historical_td_scoring_rate_pct": round(scored_games / len(games) * 100, 1),
+            "last_five_tds": round(sum(recent), 2),
+            "last_five_games_with_td": sum(value > 0 for value in recent),
+            "latest_game_at": as_utc(games[0]["row"].event_start_at).isoformat(),
+        })
+
+    ranked.sort(key=lambda item: (-item["recency_weighted_td_per_game"], -item["historical_td_scoring_rate_pct"], item["player_name"].lower()))
+    for index, item in enumerate(ranked[:limit], start=1):
+        item["rank"] = index
+    return {
+        "sport": "nfl",
+        "generated_at": now_utc.isoformat(),
+        "players_ranked": len(ranked[:limit]),
+        "eligible_players_before_limit": len(ranked),
+        "excluded_insufficient_games": excluded_insufficient_games,
+        "minimum_games": 8,
+        "players": ranked[:limit],
+        "model_status": "historical_touchdown_research_only",
+        "warning": "This board summarizes historical rushing and receiving touchdowns from stored game logs. Historical scoring frequency is not an anytime-touchdown probability. It does not adjust for opponent, injuries, projected role, red-zone usage, weather, or sportsbook odds and has not been calibrated or validated for betting.",
+    }
+
+
 @app.get("/api/data/players/{player_id}/prop-baseline")
 def get_player_prop_baseline(
     player_id: str = Path(min_length=1, max_length=120),
