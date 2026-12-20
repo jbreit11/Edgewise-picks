@@ -425,8 +425,17 @@ def analyze_matchup(
     away_elo = away["elo"] if away else 1500.0
     home_games = home["games_played"] if home else 0
     away_games = away["games_played"] if away else 0
+    def days_since_last_game(team):
+        if not team or not team.get("last_game_at"):
+            return None
+        last_start = datetime.fromisoformat(team["last_game_at"])
+        return round(max(0.0, (as_utc(event_start_at) - as_utc(last_start)).total_seconds() / 86400), 1)
+
+    home_days_rest = days_since_last_game(home)
+    away_days_rest = days_since_last_game(away)
     home_history = {
         "last_game_at": home["last_game_at"] if home else None,
+        "days_since_last_game": home_days_rest,
         "last_five_games": home["last_five_games"] if home else 0,
         "last_five_win_rate_percent": home["last_five_win_rate_percent"] if home else None,
         "last_five_average_point_differential": home["last_five_average_point_differential"] if home else None,
@@ -434,6 +443,7 @@ def analyze_matchup(
     }
     away_history = {
         "last_game_at": away["last_game_at"] if away else None,
+        "days_since_last_game": away_days_rest,
         "last_five_games": away["last_five_games"] if away else 0,
         "last_five_win_rate_percent": away["last_five_win_rate_percent"] if away else None,
         "last_five_average_point_differential": away["last_five_average_point_differential"] if away else None,
@@ -483,6 +493,10 @@ def analyze_matchup(
             "home_games_available": home_games,
             "away_games_available": away_games,
             "both_teams_meet_minimum": enough_history,
+            "home_days_since_last_game": home_days_rest,
+            "away_days_since_last_game": away_days_rest,
+            "rest_gap_days_home_minus_away": round(home_days_rest - away_days_rest, 1)
+                if home_days_rest is not None and away_days_rest is not None else None,
             "limiting_team": None if enough_history else (
                 "both" if home_games < minimum_games and away_games < minimum_games
                 else "home" if home_games < minimum_games else "away"
