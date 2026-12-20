@@ -2272,7 +2272,7 @@ def get_nfl_daily_slate(
             select(MarketOddsSnapshot).where(
                 MarketOddsSnapshot.sport == "nfl",
                 MarketOddsSnapshot.event_key == event_key,
-            ).order_by(MarketOddsSnapshot.observed_at.desc()).limit(100)
+            ).order_by(MarketOddsSnapshot.observed_at.desc())
         ).all()
         latest_quotes = {}
         for quote in quote_rows:
