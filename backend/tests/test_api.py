@@ -4392,6 +4392,35 @@ def test_prop_baseline_as_of_excludes_future_games_and_later_availability():
             observed_at=datetime(2026, 10, 16, tzinfo=timezone.utc),
             context={},
         ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="asof-player", entity_name="As Of Receiver",
+            metric="targets", value_number=5, unit="targets",
+            source="nflverse", source_record_id="asof-prior-targets",
+            event_key="nfl:prior-game", event_start_at=datetime(2026, 10, 10, tzinfo=timezone.utc),
+            observed_at=datetime(2026, 10, 12, tzinfo=timezone.utc),
+            context={"stat_scope": "game"},
+        ))
+        # A later correction for the prior game and an early-loaded future-game
+        # workload row must both stay outside the point-in-time feature set.
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="asof-player", entity_name="As Of Receiver",
+            metric="targets", value_number=9, unit="targets",
+            source="nflverse", source_record_id="asof-prior-targets-late",
+            event_key="nfl:prior-game", event_start_at=datetime(2026, 10, 10, tzinfo=timezone.utc),
+            observed_at=datetime(2026, 10, 16, tzinfo=timezone.utc),
+            context={"stat_scope": "game"},
+        ))
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="asof-player", entity_name="As Of Receiver",
+            metric="targets", value_number=99, unit="targets",
+            source="nflverse", source_record_id="asof-future-targets",
+            event_key="nfl:future-game", event_start_at=datetime(2026, 10, 20, tzinfo=timezone.utc),
+            observed_at=datetime(2026, 10, 12, tzinfo=timezone.utc),
+            context={"stat_scope": "game"},
+        ))
         db.commit()
 
     response = client.get(
@@ -4404,6 +4433,9 @@ def test_prop_baseline_as_of_excludes_future_games_and_later_availability():
     assert data["point_in_time_mode"] is True
     assert data["as_of"] == "2026-10-15T00:00:00+00:00"
     assert data["games_available"] == 1
+    assert data["workload"]["metric"] == "targets"
+    assert data["workload"]["games_with_data"] == 1
+    assert data["workload"]["last_5_average"] == 5.0
     assert data["recent_trend"] is None
     assert data["game_context"][0]["event_key"] == "nfl:prior-game"
     assert data["player_availability"]["injury_status"]["value"] == "questionable"
