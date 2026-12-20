@@ -4842,3 +4842,49 @@ def test_nfl_walk_forward_preserves_true_game_age_when_workload_is_missing():
     ) / sum(weights)
     assert first["opportunity_scenario"] == round(expected_efficiency * 10, 3)
 
+
+
+
+def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch):
+    from app.models import MarketOddsSnapshot
+
+    kickoff = datetime(2027, 1, 3, 18, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(main_module, "espn_scoreboard", lambda sport, date_value: {
+        "provider": "espn_public_data",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": "https://example.test/scoreboard",
+        "data": {"events": [{
+            "id": "slate-test-123",
+            "name": "Green Bay Packers at Chicago Bears",
+            "date": kickoff.isoformat(),
+            "competitions": [{
+                "status": {"type": {"description": "Scheduled", "completed": False}},
+                "competitors": [
+                    {"homeAway": "home", "team": {"id": "CHI", "displayName": "Chicago Bears"}},
+                    {"homeAway": "away", "team": {"id": "GB", "displayName": "Green Bay Packers"}},
+                ],
+                "venue": {"fullName": "Soldier Field"},
+            }],
+        }]},
+    })
+    with TestingSessionLocal() as db:
+        db.add(MarketOddsSnapshot(
+            event_key="espn:nfl:slate-test-123", sport="nfl", league="NFL",
+            event_start_at=kickoff, market_type="moneyline", market_name="Moneyline",
+            selection="Green Bay Packers", line_value=None, odds_american=115,
+            bookmaker="TestBook", source="test", source_record_id="slate-quote-1",
+            snapshot_type="update", observed_at=kickoff - timedelta(hours=2),
+        ))
+        db.commit()
+
+    response = client.get("/api/analysis/nfl-slate", params={"date": "2027-01-03"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["event_count"] == 1
+    event = data["events"][0]
+    assert event["home_team"]["id"] == "CHI"
+    assert event["away_team"]["id"] == "GB"
+    assert event["venue"] == "Soldier Field"
+    assert event["odds_coverage"]["has_moneyline"] is True
+    assert event["odds_coverage"]["has_spread"] is False
+    assert event["model_status"] == "research_only_not_ranked"
