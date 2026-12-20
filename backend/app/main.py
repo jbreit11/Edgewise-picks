@@ -1694,6 +1694,25 @@ def get_nfl_player_projections(
         if len(recent_pairs) < 3:
             excluded_insufficient_usage += 1
             continue
+        previous_pairs = pairs[5:10]
+        recent_usage = sum(opportunity for _, _, opportunity in recent_pairs) / len(recent_pairs)
+        previous_usage = (
+            sum(opportunity for _, _, opportunity in previous_pairs) / len(previous_pairs)
+            if previous_pairs else None
+        )
+        usage_change_pct = (
+            round((recent_usage - previous_usage) / previous_usage * 100, 1)
+            if previous_usage is not None and previous_usage > 0 else None
+        )
+        efficiency_values = [production / opportunity for _, production, opportunity in pairs]
+        efficiency_mean = sum(efficiency_values) / len(efficiency_values)
+        efficiency_stddev = (
+            sum((value - efficiency_mean) ** 2 for value in efficiency_values) / len(efficiency_values)
+        ) ** 0.5
+        efficiency_cv_pct = (
+            round(efficiency_stddev / efficiency_mean * 100, 1)
+            if efficiency_mean > 0 else None
+        )
         # Preserve each pair's true age while avoiding a repeated
         # linear scan through the production history for every observation.
         production_age_by_event = {
@@ -1709,7 +1728,6 @@ def get_nfl_player_projections(
             (production / opportunity) * weight
             for (_, production, opportunity), weight in zip(pairs, pair_weights)
         ) / weight_total
-        recent_usage = sum(opportunity for _, _, opportunity in recent_pairs) / len(recent_pairs)
         estimate = efficiency * recent_usage
         ranked.append({
             "player_id": player_id,
@@ -1720,6 +1738,9 @@ def get_nfl_player_projections(
             "estimated_value": round(estimate, 2),
             "recency_weighted_efficiency_per_opportunity": round(efficiency, 4),
             "recent_opportunities_per_game": round(recent_usage, 2),
+            "usage_change_pct_vs_previous_five": usage_change_pct,
+            "efficiency_stddev_per_opportunity": round(efficiency_stddev, 4),
+            "efficiency_cv_pct": efficiency_cv_pct,
             "production_games": len(production_rows),
             "paired_games": len(pairs),
             "recent_paired_games": len(recent_pairs),
