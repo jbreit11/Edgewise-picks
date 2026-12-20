@@ -4905,5 +4905,9 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
     assert event["odds_coverage"]["has_moneyline"] is True
     assert event["odds_coverage"]["has_total"] is True
     assert event["odds_coverage"]["stored_quote_count"] == 107
+    assert event["odds_coverage"]["market_quote_counts"]["moneyline"] == 106
+    assert event["odds_coverage"]["market_quote_counts"]["total"] == 1
+    assert event["odds_coverage"]["bookmakers_by_market"]["total"] == ["TestBook"]
+    assert event["odds_coverage"]["newest_quote_at"] is not None
     assert event["odds_coverage"]["has_spread"] is False
     assert event["model_status"] == "research_only_not_ranked"
