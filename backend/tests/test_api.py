@@ -4919,3 +4919,37 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
     assert event["odds_coverage"]["newest_quote_at"] is not None
     assert event["odds_coverage"]["has_spread"] is False
     assert event["model_status"] == "research_only_not_ranked"
+
+
+def test_nfl_prop_baseline_estimate_is_available_without_a_sportsbook_line():
+    from app.models import DataObservation
+
+    base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    values = [20, 10, 30, 15, 25, 5, 18, 12]
+    with TestingSessionLocal() as db:
+        for index, value in enumerate(values):
+            kickoff = base - timedelta(days=index * 7)
+            db.add(DataObservation(
+                sport="nfl", league="NFL", entity_type="player",
+                entity_id="line-free-player", entity_name="Line Free Receiver",
+                metric="receiving_yards", value_number=value, unit="yards",
+                source="nflverse", source_record_id=f"line-free-{index}",
+                event_key=f"nfl:line-free-{index}", event_start_at=kickoff,
+                observed_at=kickoff + timedelta(hours=4),
+                context={"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/data/players/line-free-player/prop-baseline",
+        params={"sport": "nfl", "metric": "receiving_yards"},
+    )
+    assert response.status_code == 200
+    estimate = response.json()["recency_weighted_baseline"]
+    assert estimate is not None
+    assert estimate["games_sampled"] == 8
+    assert estimate["estimated_value"] is not None
+    assert estimate["weighted_standard_deviation"] is not None
+    assert estimate["historical_weighted_over_rate_pct"] is None
+    assert estimate["historical_weighted_under_rate_pct"] is None
+    assert estimate["line_gap"] is None
