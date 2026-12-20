@@ -5096,4 +5096,4 @@ def test_player_model_readiness_reports_numeric_coverage_by_sport_league_and_met
     assert sports["nfl"]["leagues_with_player_data"] == 1
     assert all(item["observation_count"] == 1 for item in payload["coverage"])
     assert "ncaab" in payload["sports_not_yet_observed"]
-    assert "does not prove complete seasons" in payload["model_readiness_note"]
+    assert "do not prove complete seasons" in payload["model_readiness_note"]
