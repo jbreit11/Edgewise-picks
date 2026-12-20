@@ -4869,7 +4869,7 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
     })
     with TestingSessionLocal() as db:
         db.add(MarketOddsSnapshot(
-            event_key="espn:nfl:slate-test-123", sport="nfl", league="NFL",
+            event_key="espn:nfl:nfl:slate-test-123", sport="nfl", league="NFL",
             event_start_at=kickoff, market_type="moneyline", market_name="Moneyline",
             selection="Green Bay Packers", line_value=None, odds_american=115,
             bookmaker="TestBook", source="test", source_record_id="slate-quote-1",
