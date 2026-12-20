@@ -1618,11 +1618,12 @@ def get_nfl_player_projections(
     opportunity_candidates = {
         "receiving_yards": ["targets"],
         "rushing_yards": ["carries", "rushing_attempts"],
+        "passing_yards": ["attempts", "passing_attempts"],
     }.get(normalized_metric)
     if opportunity_candidates is None:
         raise HTTPException(
             status_code=422,
-            detail="Supported metrics: receiving_yards and rushing_yards.",
+            detail="Supported metrics: receiving_yards, rushing_yards, and passing_yards.",
         )
 
     now_utc = datetime.now(timezone.utc)
