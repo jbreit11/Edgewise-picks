@@ -1894,8 +1894,14 @@ def test_matchup_analysis_will_not_rank_with_insufficient_history():
         "event_start_at": future_time(),
     })
     assert response.status_code == 200
-    assert response.json()["eligible_for_pick_ranking"] is False
-    assert response.json()["status"] == "insufficient_history_or_market_prices"
+    result = response.json()
+    assert result["eligible_for_pick_ranking"] is False
+    assert result["status"] == "insufficient_history_or_market_prices"
+    assert result["home_team"]["games_played"] == 0
+    assert result["away_team"]["games_played"] == 0
+    assert result["home_team"]["model_win_probability_percent"] is None
+    assert result["away_team"]["model_win_probability_percent"] is None
+    assert result["estimated_edge_percentage_points"] is None
 
 
 def test_nfl_roster_rows_normalize_public_player_context():
