@@ -1436,7 +1436,7 @@ def backtest_nfl_opportunity_scenarios(
         "skipped_targets": skipped,
         "predictions": predictions,
         "methodology": "Walk-forward by target kickoff. Each feature observation must have both an earlier event start and observed_at strictly before the target kickoff. The first eligible forecast requires at least five prior production games, eight paired opportunity games, and three recent paired games.",
-        "warning": "Exploratory raw-stat error comparison only. No historical sportsbook lines, odds, vig, opponent adjustment, injury adjustment, calibration, or profitability claim is included.",
+        "warning": "Exploratory raw-stat error comparison only; this is not a betting ROI backtest. No historical sportsbook lines, odds, vig, opponent adjustment, injury adjustment, calibration, or profitability claim is included.",
     }
 
 
