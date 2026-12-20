@@ -2276,9 +2276,23 @@ def get_nfl_daily_slate(
         ).all()
         latest_quotes = {}
         for quote in quote_rows:
-            key = (quote.market_type, quote.selection, quote.bookmaker)
+            # A book may offer several alternate spread/total lines for one selection.
+            # Keep each distinct line and market name rather than collapsing them.
+            key = (
+                quote.market_type, quote.market_name, quote.selection,
+                quote.line_value, quote.bookmaker,
+            )
             if key not in latest_quotes:
                 latest_quotes[key] = quote
+        market_quote_counts = {}
+        market_bookmakers = {}
+        newest_quote_at = None
+        for quote in latest_quotes.values():
+            market_quote_counts[quote.market_type] = market_quote_counts.get(quote.market_type, 0) + 1
+            market_bookmakers.setdefault(quote.market_type, set()).add(quote.bookmaker)
+            observed = as_utc(quote.observed_at)
+            if newest_quote_at is None or observed > newest_quote_at:
+                newest_quote_at = observed
         events.append({
             "event_id": event_id,
             "event_key": event_key,
@@ -2299,10 +2313,16 @@ def get_nfl_daily_slate(
             "venue": (competition.get("venue") or {}).get("fullName"),
             "odds_coverage": {
                 "stored_quote_count": len(latest_quotes),
-                "markets_available": sorted({key[0] for key in latest_quotes}),
-                "has_moneyline": any(key[0] == "moneyline" for key in latest_quotes),
-                "has_spread": any(key[0] == "spread" for key in latest_quotes),
-                "has_total": any(key[0] == "total" for key in latest_quotes),
+                "market_quote_counts": dict(sorted(market_quote_counts.items())),
+                "bookmakers_by_market": {
+                    market: sorted(bookmakers)
+                    for market, bookmakers in sorted(market_bookmakers.items())
+                },
+                "newest_quote_at": newest_quote_at.isoformat() if newest_quote_at else None,
+                "markets_available": sorted(market_quote_counts),
+                "has_moneyline": market_quote_counts.get("moneyline", 0) > 0,
+                "has_spread": market_quote_counts.get("spread", 0) > 0,
+                "has_total": market_quote_counts.get("total", 0) > 0,
             },
             "model_status": "research_only_not_ranked",
         })
