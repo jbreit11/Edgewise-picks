@@ -1549,7 +1549,7 @@ def get_player_model_readiness(db: Session = Depends(get_db)):
     for item in coverage:
         summary = by_sport.setdefault(item["sport"], {
             "sport": item["sport"], "leagues": set(), "metrics": set(),
-            "players": set(), "events": set(), "observations": 0,
+            "observations": 0,
         })
         summary["leagues"].add(item["league"])
         summary["metrics"].add(item["metric"])
