@@ -4679,3 +4679,57 @@ def test_nfl_prop_baseline_exposes_each_available_workload_signal():
     assert signals["targets"]["difference"] is None
     assert data["workload"]["metric"] == "snap_pct"
     assert data["workload"]["comparison_ready"] is False
+
+
+def test_nfl_opportunity_walk_forward_backtest_uses_only_pre_kickoff_features():
+    from app.models import DataObservation
+
+    base = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for index in range(10):
+            kickoff = base + timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "walk-forward-player", "entity_name": "Walk Forward Receiver",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:walk-forward-{index}", "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            }
+            db.add(DataObservation(
+                **common, metric="receiving_yards", value_number=50 + index * 2,
+                source_record_id=f"walk-forward-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="targets", value_number=8 + index % 3,
+                source_record_id=f"walk-forward-targets-{index}",
+            ))
+        # A late correction to the oldest game's targets arrives after the
+        # ninth game's kickoff; it must not leak into that game's prediction.
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="walk-forward-player", entity_name="Walk Forward Receiver",
+            metric="targets", value_number=99, unit="count", source="nflverse",
+            source_record_id="walk-forward-late-correction",
+            event_key="nfl:walk-forward-0", event_start_at=base,
+            observed_at=base + timedelta(days=7 * 8, hours=1),
+            context={"stat_scope": "game"},
+        ))
+        db.commit()
+
+    response = client.get(
+        "/api/backtest/nfl-opportunity-scenarios",
+        params={"player_id": "walk-forward-player", "metric": "receiving_yards"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["evaluation_count"] == 2
+    first = data["predictions"][0]
+    assert first["event_key"] == "nfl:walk-forward-8"
+    assert first["prior_production_games"] == 8
+    assert first["prior_paired_games"] == 8
+    assert first["recent_paired_games"] == 5
+    assert first["feature_cutoff"] == first["event_start_at"]
+    assert data["baseline"]["mae"] is not None
+    assert data["opportunity_scenario"]["mae"] is not None
+    assert "not a betting ROI" in data["warning"]
