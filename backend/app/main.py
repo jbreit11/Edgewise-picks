@@ -7,7 +7,7 @@ import time
 import os
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from .database import Base, engine, get_db
 from .data_sources import ESPN_OTHER_LEAGUES, ESPN_SOCCER_LEAGUES, PROVIDERS, ProviderError, sportapi_leagues, sportapi_scoreboard, normalize_sportapi_scoreboard, espn_event_odds, espn_league_event_odds, espn_league_scoreboard, espn_scoreboard, normalize_espn_scoreboard, event_weather, mlb_player_stats, mlb_scoreboard, mlb_team_roster, ncaa_basketball_data, nhl_data, nflverse_data, normalize_espn_odds, normalize_ncaab_scoreboard, normalize_ncaab_stats, normalize_espn_ncaab_boxscore, espn_ncaab_event_summary, normalize_nhl_boxscore, normalize_nhl_leaders, normalize_nhl_player_landing, normalize_nhl_roster, normalize_nhl_scoreboard, normalize_nfl_rows, scoreboard, sportscore_data
@@ -1514,6 +1514,38 @@ def get_player_model_readiness(db: Session = Depends(get_db)):
             func.count(DataObservation.id).label("observation_count"),
             func.count(func.distinct(DataObservation.entity_id)).label("player_count"),
             func.count(func.distinct(DataObservation.event_key)).label("event_count"),
+            func.count(func.distinct(case((
+                and_(
+                    DataObservation.context["stat_scope"].as_string() == "game",
+                    DataObservation.event_key != "",
+                    DataObservation.event_start_at.is_not(None),
+                ),
+                DataObservation.entity_id,
+            ), else_=None))).label("game_level_player_count"),
+            func.count(func.distinct(case((
+                and_(
+                    DataObservation.context["stat_scope"].as_string() == "game",
+                    DataObservation.event_key != "",
+                    DataObservation.event_start_at.is_not(None),
+                ),
+                DataObservation.event_key,
+            ), else_=None))).label("game_level_event_count"),
+            func.sum(case((
+                and_(
+                    DataObservation.context["stat_scope"].as_string() == "game",
+                    DataObservation.event_key != "",
+                    DataObservation.event_start_at.is_not(None),
+                ),
+                1,
+            ), else_=0)).label("game_level_observation_count"),
+            func.max(case((
+                and_(
+                    DataObservation.context["stat_scope"].as_string() == "game",
+                    DataObservation.event_key != "",
+                    DataObservation.event_start_at.is_not(None),
+                ),
+                DataObservation.event_start_at,
+            ), else_=None)).label("latest_game_at"),
             func.max(DataObservation.observed_at).label("latest_observed_at"),
         )
         .where(
@@ -1543,6 +1575,10 @@ def get_player_model_readiness(db: Session = Depends(get_db)):
         "observation_count": int(row.observation_count or 0),
         "player_count": int(row.player_count or 0),
         "event_count": int(row.event_count or 0),
+        "game_level_player_count": int(row.game_level_player_count or 0),
+        "game_level_event_count": int(row.game_level_event_count or 0),
+        "game_level_observation_count": int(row.game_level_observation_count or 0),
+        "latest_game_at": as_utc(row.latest_game_at).isoformat() if row.latest_game_at else None,
         "latest_observed_at": as_utc(row.latest_observed_at).isoformat() if row.latest_observed_at else None,
     } for row in rows]
     by_sport = {}
