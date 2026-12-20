@@ -1553,10 +1553,6 @@ def get_player_model_readiness(db: Session = Depends(get_db)):
         })
         summary["leagues"].add(item["league"])
         summary["metrics"].add(item["metric"])
-        summary["players"].update((item["league"], item["source"], item["metric"], str(i))
-                                  for i in range(item["player_count"]))
-        summary["events"].update((item["league"], item["source"], item["metric"], str(i))
-                                 for i in range(item["event_count"]))
         summary["observations"] += item["observation_count"]
 
     sports = [{
