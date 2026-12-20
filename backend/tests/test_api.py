@@ -5009,3 +5009,42 @@ def test_nfl_player_projection_leaderboard_rejects_unsupported_metrics():
         params={"metric": "receiving_tds"},
     )
     assert response.status_code == 422
+
+
+def test_nfl_player_projection_leaderboard_uses_carries_for_rushing_yards():
+    from app.models import DataObservation
+
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    with TestingSessionLocal() as db:
+        for index in range(8):
+            kickoff = base - timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "feature-rb", "entity_name": "Feature Running Back",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:feature-rb-game-{index}",
+                "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "position": "RB"},
+            }
+            db.add(DataObservation(
+                **common, metric="rushing_yards", value_number=80,
+                source_record_id=f"feature-rb-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="carries", value_number=16,
+                source_record_id=f"feature-rb-carries-{index}",
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/analysis/nfl-player-projections",
+        params={"metric": "rushing_yards", "limit": 10},
+    )
+    assert response.status_code == 200
+    player = response.json()["players"][0]
+    assert player["player_id"] == "feature-rb"
+    assert player["position"] == "RB"
+    assert player["opportunity_metric"] == "carries"
+    assert player["estimated_value"] == pytest.approx(80.0)
+    assert player["recent_opportunities_per_game"] == pytest.approx(16.0)
