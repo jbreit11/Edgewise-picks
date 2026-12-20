@@ -4732,6 +4732,9 @@ def test_nfl_opportunity_walk_forward_backtest_uses_only_pre_kickoff_features():
     assert first["feature_cutoff"] == first["event_start_at"]
     assert data["baseline"]["mae"] is not None
     assert data["opportunity_scenario"]["mae"] is not None
+    assert data["comparison"]["mae_improvement_pct"] is not None
+    assert data["comparison"]["opportunity_lower_error_games"] >= 0
+    assert data["comparison"]["baseline_lower_or_equal_error_games"] + data["comparison"]["opportunity_lower_error_games"] == data["evaluation_count"]
     assert "not a betting ROI" in data["warning"]
 
 
