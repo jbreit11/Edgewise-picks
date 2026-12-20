@@ -1884,6 +1884,11 @@ def test_matchup_analysis_compares_elo_to_no_vig_prices_only_with_history():
     assert "probabilities_not_yet_calibrated" in result["ranking_blockers"]
     assert result["market"]["overround_percent"] > 0
     assert result["home_team"]["model_win_probability_percent"] > 50
+    assert result["home_team"]["history_status"] == "sufficient_sample"
+    assert result["home_team"]["last_five_games"] == 5
+    assert result["home_team"]["last_game_at"] is not None
+    assert result["history_coverage"]["both_teams_meet_minimum"] is True
+    assert result["history_coverage"]["limiting_team"] is None
     assert result["estimated_edge_percentage_points"] is not None
 
 
@@ -1899,6 +1904,10 @@ def test_matchup_analysis_will_not_rank_with_insufficient_history():
     assert result["status"] == "insufficient_history_or_market_prices"
     assert result["home_team"]["games_played"] == 0
     assert result["away_team"]["games_played"] == 0
+    assert result["home_team"]["history_status"] == "insufficient_sample"
+    assert result["away_team"]["history_status"] == "insufficient_sample"
+    assert result["history_coverage"]["both_teams_meet_minimum"] is False
+    assert result["history_coverage"]["limiting_team"] == "both"
     assert result["home_team"]["model_win_probability_percent"] is None
     assert result["away_team"]["model_win_probability_percent"] is None
     assert result["estimated_edge_percentage_points"] is None
