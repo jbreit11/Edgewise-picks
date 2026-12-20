@@ -1840,6 +1840,7 @@ def get_nfl_touchdown_research(
         weighted_td_per_game = sum(value * weight for value, weight in zip(totals, weights)) / weight_sum
         scored_games = sum(value > 0 for value in totals)
         recent = totals[:5]
+        recent_ten = totals[:10]
         ranked.append({
             "player_id": player_id,
             "player_name": names.get(player_id, player_id),
@@ -1854,6 +1855,9 @@ def get_nfl_touchdown_research(
             "historical_td_scoring_rate_pct": round(scored_games / len(games) * 100, 1),
             "last_five_tds": round(sum(recent), 2),
             "last_five_games_with_td": sum(value > 0 for value in recent),
+            "last_five_scoring_rate_pct": round(sum(value > 0 for value in recent) / len(recent) * 100, 1),
+            "last_ten_games_with_td": sum(value > 0 for value in recent_ten),
+            "last_ten_scoring_rate_pct": round(sum(value > 0 for value in recent_ten) / len(recent_ten) * 100, 1),
             "latest_game_at": as_utc(games[0]["row"].event_start_at).isoformat(),
         })
 
