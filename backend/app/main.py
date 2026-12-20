@@ -2246,7 +2246,7 @@ def get_free_scoreboard(
 
 @app.get("/api/analysis/nfl-slate")
 def get_nfl_daily_slate(
-    date_value: str | None = Query(default=None, alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
     db: Session = Depends(get_db),
 ):
     """Return the dated NFL slate with explicit sportsbook-quote coverage, never fabricated prices."""
@@ -2267,7 +2267,7 @@ def get_nfl_daily_slate(
         away = next((item for item in competitors if item.get("homeAway") == "away"), None)
         status_obj = competition.get("status") or event.get("status") or {}
         status_type = status_obj.get("type") or {}
-        event_key = f"espn:nfl:{event_id}"
+        event_key = f"espn:nfl:nfl:{event_id}"
         quote_rows = db.scalars(
             select(MarketOddsSnapshot).where(
                 MarketOddsSnapshot.sport == "nfl",
