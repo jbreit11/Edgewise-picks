@@ -432,6 +432,7 @@ def analyze_matchup(
     away_probability = (1 - home_share) * (1 - draw_probability)
     market = None
     edge = None
+    enough_history = home_games >= minimum_games and away_games >= minimum_games
     if home_odds_american is not None and away_odds_american is not None and (sport != "soccer" or draw_odds_american is not None):
         def implied(odds):
             return 100 / (odds + 100) if odds > 0 else abs(odds) / (abs(odds) + 100)
@@ -444,20 +445,23 @@ def analyze_matchup(
             "draw_no_vig_probability_percent": round(raw_draw / total * 100, 2) if sport == "soccer" else None,
             "overround_percent": round((total - 1) * 100, 2),
         }
-        edge = {
-            "home_percentage_points": round(home_probability * 100 - raw_home / total * 100, 2),
-            "away_percentage_points": round(away_probability * 100 - raw_away / total * 100, 2),
-            "draw_percentage_points": round(draw_probability * 100 - raw_draw / total * 100, 2) if sport == "soccer" else None,
-        }
-    enough_history = home_games >= minimum_games and away_games >= minimum_games
+        # Do not display a numeric model estimate or apparent edge when either
+        # team lacks the minimum historical sample. The neutral 1500 fallback
+        # is useful internally, but it is not evidence about an unknown team.
+        if enough_history:
+            edge = {
+                "home_percentage_points": round(home_probability * 100 - raw_home / total * 100, 2),
+                "away_percentage_points": round(away_probability * 100 - raw_away / total * 100, 2),
+                "draw_percentage_points": round(draw_probability * 100 - raw_draw / total * 100, 2) if sport == "soccer" else None,
+            }
     research_ready = enough_history and market is not None
     return {
         "sport": sport,
         "league": league,
         "home_team": {"team_id": home_team_id, "elo": round(home_elo, 1), "games_played": home_games,
-                      "model_win_probability_percent": round(home_probability * 100, 2)},
+                      "model_win_probability_percent": round(home_probability * 100, 2) if enough_history else None},
         "away_team": {"team_id": away_team_id, "elo": round(away_elo, 1), "games_played": away_games,
-                      "model_win_probability_percent": round(away_probability * 100, 2)},
+                      "model_win_probability_percent": round(away_probability * 100, 2) if enough_history else None},
         "draw_probability_percent": round(draw_probability * 100, 2) if sport == "soccer" else None,
         "historical_draw_rate_percent": rating_data["draw_rate_percent"] if sport == "soccer" else None,
         "home_advantage_elo_points": home_advantage,
@@ -478,7 +482,7 @@ def analyze_matchup(
         "status": "research_only_ready" if research_ready else "insufficient_history_or_market_prices",
         "minimum_games_per_team": minimum_games,
         "games_in_source_sample": rating_data["games_included"],
-        "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Historical results are strictly limited to games before event_start_at, but incomplete coverage and the fixed home advantage can still distort estimates. No bet is recommended by this endpoint.",
+        "model_warning": "Exploratory Elo baseline only; not calibrated for betting. Historical results are strictly limited to games before event_start_at, but incomplete coverage and the fixed home advantage can still distort estimates. Model probabilities and apparent edges are withheld unless both teams meet minimum_games; an unknown team is not assigned a misleading neutral-rating estimate. No bet is recommended by this endpoint.",
     }
 
 
