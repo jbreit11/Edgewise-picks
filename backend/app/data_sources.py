@@ -631,6 +631,7 @@ def nflverse_data(resource: str, season: int | None = None) -> dict:
     resource_paths = {
         "schedules": "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
         "player_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_{season}.csv",
+        "play_by_play": f"https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.csv",
         "snap_counts": f"https://github.com/nflverse/nflverse-data/releases/download/snap_counts/snap_counts_{season}.csv",
         "team_stats": f"https://github.com/nflverse/nflverse-data/releases/download/stats_team/stats_team_week_{season}.csv",
         "injuries": f"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_{season}.csv",
@@ -638,7 +639,7 @@ def nflverse_data(resource: str, season: int | None = None) -> dict:
         "rosters": f"https://github.com/nflverse/nflverse-data/releases/download/rosters/roster_{season}.csv",
     }
     if resource not in resource_paths:
-        raise ValueError("NFL resource must be schedules, player_stats, snap_counts, team_stats, injuries, depth_charts, or rosters.")
+        raise ValueError("NFL resource must be schedules, player_stats, play_by_play, snap_counts, team_stats, injuries, depth_charts, or rosters.")
     if resource != "schedules" and (season is None or season < 2001 or season > 2100):
         raise ValueError("A valid season is required for this NFL resource.")
     url = resource_paths[resource]
@@ -657,6 +658,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
     """Normalize NFL schedule, player stats, injuries and depth-chart CSV rows."""
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     output = []
+    play_opportunity_counts = {}
     for row_index, row in enumerate(rows):
         season = row.get("season") or ""
         week = row.get("week") or ""
@@ -735,6 +737,50 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                             "opponent_team": str(row.get("home_team" if side == "away" else "away_team") or ""),
                             "home_away": side},
                     })
+            continue
+        if resource == "play_by_play":
+            # Aggregate play-level opportunity counts into one player/game row.
+            # Red-zone is the opponent's 20-yard line or closer; inside-five is <= 5.
+            try:
+                yardline = float(row.get("yardline_100"))
+            except (TypeError, ValueError):
+                yardline = None
+            goal_to_go = str(row.get("goal_to_go") or "").strip().lower() in {"1", "true", "yes"}
+            game_key = str(game_id or "")
+            if not game_key:
+                continue
+            event_key = f"nfl:{game_key}"
+            opportunities = []
+            if str(row.get("pass_attempt") or "").strip() in {"1", "1.0", "true", "True"}:
+                receiver_id = str(row.get("receiver_player_id") or "").strip()
+                if receiver_id:
+                    opportunities.append((receiver_id, str(row.get("receiver_player_name") or receiver_id),
+                        "target", "red_zone_targets" if yardline is not None and yardline <= 20 else None,
+                        "inside_5_targets" if yardline is not None and yardline <= 5 else None,
+                        "goal_to_go_targets" if goal_to_go else None))
+            if str(row.get("rush_attempt") or "").strip() in {"1", "1.0", "true", "True"}:
+                rusher_id = str(row.get("rusher_player_id") or "").strip()
+                if rusher_id:
+                    opportunities.append((rusher_id, str(row.get("rusher_player_name") or rusher_id),
+                        "carry", "red_zone_carries" if yardline is not None and yardline <= 20 else None,
+                        "inside_5_carries" if yardline is not None and yardline <= 5 else None,
+                        "goal_to_go_carries" if goal_to_go else None))
+            for pid, pname, kind, red_metric, five_metric, goal_metric in opportunities:
+                key = (game_key, pid)
+                record = play_opportunity_counts.setdefault(key, {
+                    "player_id": pid, "player_name": pname, "game_id": game_key,
+                    "season": season, "week": week, "team": row.get("posteam"),
+                    "opponent_team": row.get("defteam"),
+                    "red_zone_targets": 0, "red_zone_carries": 0,
+                    "inside_5_targets": 0, "inside_5_carries": 0,
+                    "goal_to_go_targets": 0, "goal_to_go_carries": 0,
+                })
+                if red_metric:
+                    record[red_metric] += 1
+                if five_metric:
+                    record[five_metric] += 1
+                if goal_metric:
+                    record[goal_metric] += 1
             continue
         player_id = str(row.get("gsis_id") or row.get("player_id") or row.get("pfr_id") or row.get("pfr_player_id") or row.get("full_name") or row.get("player_name") or f"row-{row_index}")
         player_name = str(row.get("full_name") or row.get("player_name") or row.get("player_display_name") or row.get("player") or "")
@@ -843,6 +889,23 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "observed_at": timestamp,
                     "context": {**base_context, "stat_scope": "game" if game_id else "unknown", "game_id": str(game_id) if game_id else None},
                 })
+    for record in play_opportunity_counts.values():
+        event_key = f"nfl:{record['game_id']}"
+        for metric in ("red_zone_targets", "red_zone_carries", "inside_5_targets",
+                       "inside_5_carries", "goal_to_go_targets", "goal_to_go_carries"):
+            output.append({
+                "sport": "nfl", "league": "NFL", "event_key": event_key,
+                "event_start_at": None, "entity_type": "player",
+                "entity_id": record["player_id"], "entity_name": record["player_name"],
+                "metric": metric, "value_number": record[metric], "value_text": None,
+                "unit": "opportunities", "source": "nflverse",
+                "source_record_id": f"{record['player_id']}:{event_key}:{metric}",
+                "observed_at": timestamp,
+                "context": {"season": record["season"], "week": record["week"],
+                    "team": record["team"], "opponent_team": record["opponent_team"],
+                    "opponent_team_id": record["opponent_team"], "game_id": record["game_id"],
+                    "stat_scope": "game", "opportunity_source": "nflverse_play_by_play"},
+            })
     return output
 
 
