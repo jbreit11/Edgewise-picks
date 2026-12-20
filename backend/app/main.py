@@ -1291,6 +1291,149 @@ def search_player_observations(
     }
 
 
+@app.get("/api/backtest/nfl-opportunity-scenarios")
+def backtest_nfl_opportunity_scenarios(
+    player_id: str = Query(min_length=1, max_length=120),
+    metric: str = Query(min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+):
+    """Walk-forward comparison of a workload scenario vs a recency-weighted production baseline.
+
+    Every prediction is made at the target game's kickoff using only prior games
+    whose observations were available before that kickoff. This evaluates raw
+    stat error, not betting ROI or calibrated probabilities.
+    """
+    normalized_metric = metric.strip().lower()
+    opportunity_metric = {
+        "receiving_yards": "targets",
+        "rushing_yards": "carries",
+        "passing_yards": "passing_attempts",
+    }.get(normalized_metric)
+    if opportunity_metric is None:
+        raise HTTPException(status_code=422, detail="Supported metrics: receiving_yards, rushing_yards, passing_yards.")
+
+    rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.sport == "nfl",
+            DataObservation.entity_type == "player",
+            DataObservation.entity_id == player_id,
+            DataObservation.metric.in_([normalized_metric, opportunity_metric]),
+            DataObservation.event_key.is_not(None),
+            DataObservation.event_start_at.is_not(None),
+            DataObservation.value_number.is_not(None),
+            DataObservation.context["stat_scope"].as_string() == "game",
+        ).order_by(DataObservation.event_start_at.asc(), DataObservation.observed_at.asc(), DataObservation.id.asc())
+    ).scalars().all()
+
+    # Keep the latest available record per event/metric for each target cutoff.
+    targets_by_event = {}
+    for row in rows:
+        if row.metric == normalized_metric:
+            key = row.event_key
+            current = targets_by_event.get(key)
+            if current is None or (as_utc(row.observed_at), row.id) > (as_utc(current.observed_at), current.id):
+                targets_by_event[key] = row
+    targets = sorted(targets_by_event.values(), key=lambda row: (as_utc(row.event_start_at), row.event_key))
+
+    predictions = []
+    skipped = {"insufficient_prior_games": 0, "insufficient_paired_opportunities": 0}
+    for target in targets:
+        cutoff = as_utc(target.event_start_at)
+        prior_by_event_metric = {}
+        for row in rows:
+            event_start = as_utc(row.event_start_at)
+            observed = as_utc(row.observed_at)
+            if event_start >= cutoff or observed >= cutoff:
+                continue
+            key = (row.event_key, row.metric)
+            current = prior_by_event_metric.get(key)
+            if current is None or (observed, row.id) > (as_utc(current.observed_at), current.id):
+                prior_by_event_metric[key] = row
+
+        production_by_event = {
+            event_key: row for (event_key, metric_name), row in prior_by_event_metric.items()
+            if metric_name == normalized_metric
+        }
+        prior_games = sorted(
+            production_by_event.values(),
+            key=lambda row: (as_utc(row.event_start_at), row.event_key),
+            reverse=True,
+        )
+        if len(prior_games) < 5:
+            skipped["insufficient_prior_games"] += 1
+            continue
+
+        weighted_values = [
+            (float(row.value_number), 0.85 ** index)
+            for index, row in enumerate(prior_games)
+        ]
+        baseline_weight = sum(weight for _, weight in weighted_values)
+        baseline_prediction = sum(value * weight for value, weight in weighted_values) / baseline_weight
+
+        paired = [
+            (row, float(row.value_number),
+             float(prior_by_event_metric[(row.event_key, opportunity_metric)].value_number))
+            for row in prior_games
+            if (row.event_key, opportunity_metric) in prior_by_event_metric
+            and float(prior_by_event_metric[(row.event_key, opportunity_metric)].value_number) > 0
+        ]
+        if len(paired) < 8:
+            skipped["insufficient_paired_opportunities"] += 1
+            continue
+        paired.sort(key=lambda item: (as_utc(item[0].event_start_at), item[0].event_key), reverse=True)
+        recent_paired = paired[:5]
+        if len(recent_paired) < 3:
+            skipped["insufficient_paired_opportunities"] += 1
+            continue
+        efficiency_weights = [
+            0.85 ** index for index in range(len(paired))
+        ]
+        efficiency_weight_total = sum(
+            (production / opportunity) * weight
+            for (_, production, opportunity), weight in zip(paired, efficiency_weights)
+        )
+        efficiency_weight = sum(efficiency_weights)
+        weighted_efficiency = efficiency_weight_total / efficiency_weight
+        recent_opportunity_average = sum(opportunity for _, _, opportunity in recent_paired) / len(recent_paired)
+        scenario_prediction = weighted_efficiency * recent_opportunity_average
+        actual = float(target.value_number)
+        predictions.append({
+            "event_key": target.event_key,
+            "event_start_at": cutoff.isoformat(),
+            "actual": round(actual, 3),
+            "recency_weighted_baseline": round(baseline_prediction, 3),
+            "opportunity_scenario": round(scenario_prediction, 3),
+            "prior_production_games": len(prior_games),
+            "prior_paired_games": len(paired),
+            "recent_paired_games": len(recent_paired),
+            "feature_cutoff": cutoff.isoformat(),
+        })
+
+    def error_summary(key):
+        errors = [item[key] - item["actual"] for item in predictions]
+        if not errors:
+            return {"mae": None, "rmse": None, "mean_error": None}
+        return {
+            "mae": round(sum(abs(error) for error in errors) / len(errors), 3),
+            "rmse": round((sum(error * error for error in errors) / len(errors)) ** 0.5, 3),
+            "mean_error": round(sum(errors) / len(errors), 3),
+        }
+
+    return {
+        "player_id": player_id,
+        "sport": "nfl",
+        "metric": normalized_metric,
+        "opportunity_metric": opportunity_metric,
+        "evaluation_count": len(predictions),
+        "baseline": error_summary("recency_weighted_baseline"),
+        "opportunity_scenario": error_summary("opportunity_scenario"),
+        "skipped_targets": skipped,
+        "predictions": predictions,
+        "methodology": "Walk-forward by target kickoff. Each feature observation must have both an earlier event start and observed_at strictly before the target kickoff. The first eligible forecast requires at least five prior production games, eight paired opportunity games, and three recent paired games.",
+        "warning": "Exploratory raw-stat error comparison only. No historical sportsbook lines, odds, vig, opponent adjustment, injury adjustment, calibration, or profitability claim is included.",
+    }
+
+
 @app.get("/api/data/players/{player_id}/prop-baseline")
 def get_player_prop_baseline(
     player_id: str = Path(min_length=1, max_length=120),
