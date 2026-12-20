@@ -22,6 +22,8 @@ type NflSlateEvent = { event_id: string; event_key: string; name: string; event_
 type NflSlate = { sport: string; date: string | null; provider: string | null; checked_at: string | null; events: NflSlateEvent[]; event_count: number; events_with_any_stored_odds: number; warning: string };
 type NflPlayerProjection = { rank: number; player_id: string; player_name: string; position: string | null; metric: string; opportunity_metric: string; estimated_value: number; recency_weighted_efficiency_per_opportunity: number; recent_opportunities_per_game: number; production_games: number; paired_games: number; recent_paired_games: number; latest_game_at: string; method: string };
 type NflProjectionBoard = { metric: string; generated_at: string; players_ranked: number; eligible_players_before_limit: number; excluded_insufficient_production: number; excluded_insufficient_usage: number; minimum_production_games: number; minimum_paired_usage_games: number; recent_usage_window: number; players: NflPlayerProjection[]; model_status: string; warning: string };
+type PlayerReadinessCoverage = { sport: string; league: string; metric: string; source: string; observation_count: number; player_count: number; event_count: number; latest_observed_at: string | null };
+type PlayerReadiness = { generated_at: string; sports_with_numeric_player_data: { sport: string; leagues_with_player_data: number; distinct_metrics: string[]; observation_rows: number; coverage_groups: number }[]; coverage: PlayerReadinessCoverage[]; sports_not_yet_observed: string[]; model_readiness_note: string };
 
 type NflOpportunityBacktest = { evaluation_count: number; baseline: { mae: number | null; rmse: number | null; mean_error: number | null }; opportunity_scenario: { mae: number | null; rmse: number | null; mean_error: number | null }; comparison: { mae_improvement_pct: number | null; opportunity_lower_error_games: number; baseline_lower_or_equal_error_games: number; interpretation: string }; skipped_targets: Record<string, number>; predictions: { event_key: string; actual: number; recency_weighted_baseline: number; opportunity_scenario: number; opportunity_metric: string; feature_cutoff: string }[]; warning: string; methodology: string };
 type FantasyBaseline = { scoring: string; games_available: number; average_stat_metric_coverage_percent: number | null; opportunity_usage: Record<string, { games_with_data: number; last_5_average: number | null; last_10_average: number | null; previous_5_average: number | null; recent_change: number | null; metric_unit: string }>; last_5: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; last_10: { games: number; average: number | null; median: number | null; minimum: number | null; maximum: number | null }; data_note: string };
@@ -244,6 +246,9 @@ export default function SportsDataCenter() {
   const [nflProjectionBoard, setNflProjectionBoard] = useState<NflProjectionBoard | null>(null);
   const [nflProjectionLoading, setNflProjectionLoading] = useState(false);
   const [nflProjectionError, setNflProjectionError] = useState('');
+  const [playerReadiness, setPlayerReadiness] = useState<PlayerReadiness | null>(null);
+  const [playerReadinessLoading, setPlayerReadinessLoading] = useState(false);
+  const [playerReadinessError, setPlayerReadinessError] = useState('');
 
 
   async function searchPlayers() {
@@ -346,6 +351,18 @@ export default function SportsDataCenter() {
     finally { setNflSlateLoading(false); }
   }
 
+  async function loadPlayerReadiness() {
+    if (!API_BASE) { setPlayerReadinessError('The backend must be hosted before cross-sport coverage can load.'); return; }
+    setPlayerReadinessLoading(true); setPlayerReadinessError('');
+    try {
+      const response = await fetch(API_BASE + '/api/analysis/player-model-readiness');
+      if (!response.ok) throw new Error('Cross-sport coverage failed (' + response.status + ').');
+      const payload = await response.json();
+      setPlayerReadiness(payload);
+    } catch (err) { setPlayerReadinessError(err instanceof Error ? err.message : 'Could not load cross-sport coverage.'); }
+    finally { setPlayerReadinessLoading(false); }
+  }
+
   async function loadNflPlayerProjections() {
     if (!API_BASE) { setNflProjectionError('The backend must be hosted before player projections can load.'); return; }
     setNflProjectionLoading(true); setNflProjectionError('');
@@ -436,6 +453,22 @@ export default function SportsDataCenter() {
         </tbody></table></div> : <p className="muted smallnote">No NFL games were returned for this date.</p>}
         <p className="muted smallnote">{nflSlate.warning}</p>
       </div>}
+    </div>
+    <div className="panel player-readiness-panel">
+      <div className="panelhead"><div><h3>Multi-sport player data readiness</h3><p className="muted smallnote">See which leagues and player statistics have actually been collected before building models.</p></div>
+        <button type="button" onClick={loadPlayerReadiness} disabled={playerReadinessLoading}>{playerReadinessLoading ? 'Checking coverage…' : 'Check all sports'}</button>
+      </div>
+      {playerReadinessError && <p className="error">{playerReadinessError}</p>}
+      {playerReadiness && <>
+        <div className="tablewrap"><table><thead><tr><th>Sport</th><th>Leagues</th><th>Player stat types</th><th>Observations</th></tr></thead><tbody>
+          {playerReadiness.sports_with_numeric_player_data.map(item => <tr key={item.sport}><td><strong>{item.sport.toUpperCase()}</strong></td><td>{item.leagues_with_player_data}</td><td>{item.distinct_metrics.join(', ')}</td><td>{item.observation_rows.toLocaleString()}</td></tr>)}
+        </tbody></table></div>
+        <p className="muted smallnote">No numeric player observations currently stored: {playerReadiness.sports_not_yet_observed.length ? playerReadiness.sports_not_yet_observed.join(', ') : 'none of the tracked sports'}.</p>
+        <details><summary>Detailed source coverage</summary><div className="tablewrap"><table><thead><tr><th>Sport / league</th><th>Metric</th><th>Source</th><th>Players</th><th>Games</th><th>Rows</th></tr></thead><tbody>
+          {playerReadiness.coverage.map((item, index) => <tr key={item.sport + item.league + item.metric + item.source + index}><td>{item.sport.toUpperCase()} / {item.league}</td><td>{item.metric}</td><td>{item.source}</td><td>{item.player_count}</td><td>{item.event_count}</td><td>{item.observation_count}</td></tr>)}
+        </tbody></table></div></details>
+        <p className="muted smallnote">{playerReadiness.model_readiness_note}</p>
+      </>}
     </div>
     <div className="panel nfl-projection-panel">
       <div className="panelhead"><div><h3>NFL player yardage board</h3><p className="muted smallnote">Opportunity-based research rankings from stored game logs. No touchdown probabilities or betting picks are generated.</p></div>
