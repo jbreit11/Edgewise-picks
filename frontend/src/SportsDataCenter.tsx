@@ -475,8 +475,8 @@ export default function SportsDataCenter() {
         <button type="button" onClick={loadNflPlayerProjections} disabled={nflProjectionLoading}>{nflProjectionLoading ? 'Building board…' : 'Load player board'}</button>
       </div>
       <div className="inline-controls">
-        <label className="field-label">Projection market <select value={nflProjectionMetric} onChange={event => setNflProjectionMetric(event.target.value)}><option value="receiving_yards">Receiving yards (WR / TE)</option><option value="rushing_yards">Rushing yards (RB)</option></select></label>
-        <label className="field-label">Position <select value={nflProjectionPosition} onChange={event => setNflProjectionPosition(event.target.value)}><option value="all">All positions</option><option value="WR">WR</option><option value="TE">TE</option><option value="RB">RB</option></select></label>
+        <label className="field-label">Projection market <select value={nflProjectionMetric} onChange={event => setNflProjectionMetric(event.target.value)}><option value="receiving_yards">Receiving yards (WR / TE)</option><option value="rushing_yards">Rushing yards (RB)</option><option value="passing_yards">Passing yards (QB)</option></select></label>
+        <label className="field-label">Position <select value={nflProjectionPosition} onChange={event => setNflProjectionPosition(event.target.value)}><option value="all">All positions</option><option value="WR">WR</option><option value="TE">TE</option><option value="RB">RB</option><option value="QB">QB</option></select></label>
       </div>
       {nflProjectionError && <p className="error">{nflProjectionError}</p>}
       {nflProjectionBoard && <div className="nfl-projection-results">
