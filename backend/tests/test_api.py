@@ -5048,3 +5048,52 @@ def test_nfl_player_projection_leaderboard_uses_carries_for_rushing_yards():
     assert player["opportunity_metric"] == "carries"
     assert player["estimated_value"] == pytest.approx(80.0)
     assert player["recent_opportunities_per_game"] == pytest.approx(16.0)
+
+def test_player_model_readiness_reports_numeric_coverage_by_sport_league_and_metric():
+    from app.models import DataObservation
+
+    observed = datetime.now(timezone.utc) - timedelta(hours=1)
+    start = observed - timedelta(days=1)
+    with TestingSessionLocal() as db:
+        db.add_all([
+            DataObservation(
+                sport="nfl", league="NFL", event_key="nfl:coverage-1",
+                event_start_at=start, entity_type="player", entity_id="wr-1",
+                entity_name="Test Receiver", metric="receiving_yards",
+                value_number=84.5, source="test-feed", source_record_id="cov-1",
+                observed_at=observed, context={"stat_scope": "game"},
+            ),
+            DataObservation(
+                sport="nfl", league="NFL", event_key="nfl:coverage-1",
+                event_start_at=start, entity_type="player", entity_id="wr-1",
+                entity_name="Test Receiver", metric="targets",
+                value_number=9, source="test-feed", source_record_id="cov-2",
+                observed_at=observed, context={"stat_scope": "game"},
+            ),
+            DataObservation(
+                sport="nhl", league="NHL", event_key="nhl:coverage-1",
+                event_start_at=start, entity_type="player", entity_id="skater-1",
+                entity_name="Test Skater", metric="shots",
+                value_number=4, source="test-feed", source_record_id="cov-3",
+                observed_at=observed, context={"stat_scope": "game"},
+            ),
+            DataObservation(
+                sport="nfl", league="NFL", event_key="nfl:coverage-1",
+                event_start_at=start, entity_type="event", entity_id="event-1",
+                entity_name="Test Game", metric="game_status",
+                value_number=None, value_text="Final", source="test-feed",
+                source_record_id="cov-4", observed_at=observed, context={},
+            ),
+        ])
+        db.commit()
+
+    response = client.get("/api/analysis/player-model-readiness")
+    assert response.status_code == 200
+    payload = response.json()
+    sports = {item["sport"]: item for item in payload["sports_with_numeric_player_data"]}
+    assert set(sports) == {"nfl", "nhl"}
+    assert sports["nfl"]["distinct_metrics"] == ["receiving_yards", "targets"]
+    assert sports["nfl"]["leagues_with_player_data"] == 1
+    assert all(item["observation_count"] == 1 for item in payload["coverage"])
+    assert "ncaab" in payload["sports_not_yet_observed"]
+    assert "does not prove complete seasons" in payload["model_readiness_note"]
