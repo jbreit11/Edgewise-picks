@@ -4955,6 +4955,57 @@ def test_nfl_prop_baseline_estimate_is_available_without_a_sportsbook_line():
     assert estimate["line_gap"] is None
 
 
+def test_nfl_touchdown_research_aggregates_rushing_and_receiving_and_excludes_future_games():
+    from app.models import DataObservation
+
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    with TestingSessionLocal() as db:
+        for index in range(8):
+            kickoff = base - timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "td-wr", "entity_name": "Touchdown Receiver",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:td-wr-game-{index}",
+                "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "position": "WR"},
+            }
+            db.add(DataObservation(
+                **common, metric="receiving_tds",
+                value_number=1 if index in (0, 2, 4) else 0,
+                source_record_id=f"td-wr-rec-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="rushing_tds",
+                value_number=1 if index == 0 else 0,
+                source_record_id=f"td-wr-rush-{index}",
+            ))
+        future = dict(
+            sport="nfl", league="NFL", entity_type="player", entity_id="td-wr",
+            entity_name="Touchdown Receiver", metric="receiving_tds", value_number=9,
+            unit="count", source="nflverse", event_key="nfl:td-wr-future",
+            event_start_at=datetime.now(timezone.utc) + timedelta(days=2),
+            observed_at=datetime.now(timezone.utc),
+            context={"stat_scope": "game", "position": "WR"},
+            source_record_id="td-wr-future",
+        )
+        db.add(DataObservation(**future))
+        db.commit()
+
+    response = client.get("/api/analysis/nfl-touchdown-research")
+    assert response.status_code == 200
+    payload = response.json()
+    player = payload["players"][0]
+    assert player["player_id"] == "td-wr"
+    assert player["games_sampled"] == 8
+    assert player["total_rushing_receiving_tds"] == 4
+    assert player["games_with_td"] == 3
+    assert player["historical_td_scoring_rate_pct"] == 37.5
+    assert player["last_five_tds"] == 4
+    assert "not an anytime-touchdown probability" in payload["warning"]
+
+
 def test_nfl_player_projection_leaderboard_ranks_receivers_from_targets_and_yards():
     from app.models import DataObservation
 
