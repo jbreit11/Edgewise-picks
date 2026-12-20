@@ -2244,6 +2244,81 @@ def get_free_scoreboard(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/analysis/nfl-slate")
+def get_nfl_daily_slate(
+    date_value: str | None = Query(default=None, alias="date", pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    db: Session = Depends(get_db),
+):
+    """Return the dated NFL slate with explicit sportsbook-quote coverage, never fabricated prices."""
+    try:
+        scoreboard_result = espn_scoreboard("nfl", date_value)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    events = []
+    for event in scoreboard_result.get("data", {}).get("events", []):
+        if not isinstance(event, dict):
+            continue
+        event_id = str(event.get("id") or "")
+        if not event_id:
+            continue
+        competition = (event.get("competitions") or [{}])[0]
+        competitors = competition.get("competitors") or []
+        home = next((item for item in competitors if item.get("homeAway") == "home"), None)
+        away = next((item for item in competitors if item.get("homeAway") == "away"), None)
+        status_obj = competition.get("status") or event.get("status") or {}
+        status_type = status_obj.get("type") or {}
+        event_key = f"espn:nfl:{event_id}"
+        quote_rows = db.scalars(
+            select(MarketOddsSnapshot).where(
+                MarketOddsSnapshot.sport == "nfl",
+                MarketOddsSnapshot.event_key == event_key,
+            ).order_by(MarketOddsSnapshot.observed_at.desc()).limit(100)
+        ).all()
+        latest_quotes = {}
+        for quote in quote_rows:
+            key = (quote.market_type, quote.selection, quote.bookmaker)
+            if key not in latest_quotes:
+                latest_quotes[key] = quote
+        events.append({
+            "event_id": event_id,
+            "event_key": event_key,
+            "name": event.get("name") or event_id,
+            "event_start_at": event.get("date"),
+            "status": status_type.get("description") or status_type.get("detail") or "Scheduled",
+            "completed": bool(status_type.get("completed")),
+            "home_team": {
+                "id": str((home or {}).get("team", {}).get("id") or ""),
+                "name": (home or {}).get("team", {}).get("displayName"),
+                "score": (home or {}).get("score"),
+            },
+            "away_team": {
+                "id": str((away or {}).get("team", {}).get("id") or ""),
+                "name": (away or {}).get("team", {}).get("displayName"),
+                "score": (away or {}).get("score"),
+            },
+            "venue": (competition.get("venue") or {}).get("fullName"),
+            "odds_coverage": {
+                "stored_quote_count": len(latest_quotes),
+                "markets_available": sorted({key[0] for key in latest_quotes}),
+                "has_moneyline": any(key[0] == "moneyline" for key in latest_quotes),
+                "has_spread": any(key[0] == "spread" for key in latest_quotes),
+                "has_total": any(key[0] == "total" for key in latest_quotes),
+            },
+            "model_status": "research_only_not_ranked",
+        })
+    return {
+        "sport": "nfl",
+        "date": date_value,
+        "provider": scoreboard_result.get("provider"),
+        "checked_at": scoreboard_result.get("checked_at"),
+        "source_url": scoreboard_result.get("source_url"),
+        "events": events,
+        "event_count": len(events),
+        "events_with_any_stored_odds": sum(1 for event in events if event["odds_coverage"]["stored_quote_count"]),
+        "warning": "Schedule and scores are supplied by ESPN public data. Stored quotes are shown only when an exact event-key match exists. Missing odds are not inferred; this slate does not generate or recommend bets.",
+    }
+
+
 @app.get("/api/data/venues/{venue_name}")
 def get_venue_metadata(
     venue_name: str = Path(min_length=2, max_length=120),
