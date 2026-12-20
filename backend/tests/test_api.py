@@ -4733,3 +4733,44 @@ def test_nfl_opportunity_walk_forward_backtest_uses_only_pre_kickoff_features():
     assert data["baseline"]["mae"] is not None
     assert data["opportunity_scenario"]["mae"] is not None
     assert "not a betting ROI" in data["warning"]
+
+
+def test_nfl_walk_forward_chooses_rushing_opportunity_feed_with_best_coverage():
+    from app.models import DataObservation
+
+    base = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    with TestingSessionLocal() as db:
+        for index in range(9):
+            kickoff = base + timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "walk-forward-runner", "entity_name": "Walk Forward Runner",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:walk-forward-rush-{index}", "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "game_date": kickoff.date().isoformat()},
+            }
+            db.add(DataObservation(
+                **common, metric="rushing_yards", value_number=70 + index,
+                source_record_id=f"walk-forward-rush-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="rushing_attempts", value_number=14 + index,
+                source_record_id=f"walk-forward-rush-attempts-{index}",
+            ))
+            if index < 2:
+                db.add(DataObservation(
+                    **common, metric="carries", value_number=14 + index,
+                    source_record_id=f"walk-forward-carries-{index}",
+                ))
+        db.commit()
+
+    response = client.get(
+        "/api/backtest/nfl-opportunity-scenarios",
+        params={"player_id": "walk-forward-runner", "metric": "rushing_yards"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["evaluation_count"] == 1
+    assert data["predictions"][0]["opportunity_metric"] == "rushing_attempts"
+    assert data["predictions"][0]["prior_paired_games"] == 8
