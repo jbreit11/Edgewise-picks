@@ -4875,6 +4875,23 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
             bookmaker="TestBook", source="test", source_record_id="slate-quote-1",
             snapshot_type="update", observed_at=kickoff - timedelta(hours=2),
         ))
+        # Older market types must not disappear behind a fixed newest-100 quote cap.
+        db.add(MarketOddsSnapshot(
+            event_key="espn:nfl:nfl:slate-test-123", sport="nfl", league="NFL",
+            event_start_at=kickoff, market_type="total", market_name="Total",
+            selection="Over", line_value=44.5, odds_american=-110,
+            bookmaker="TestBook", source="test", source_record_id="slate-total-old",
+            snapshot_type="update", observed_at=kickoff - timedelta(days=10),
+        ))
+        for index in range(105):
+            db.add(MarketOddsSnapshot(
+                event_key="espn:nfl:nfl:slate-test-123", sport="nfl", league="NFL",
+                event_start_at=kickoff, market_type="moneyline", market_name="Moneyline",
+                selection=f"Test selection {index}", line_value=None, odds_american=100,
+                bookmaker=f"TestBook-{index}", source="test",
+                source_record_id=f"slate-extra-{index}", snapshot_type="update",
+                observed_at=kickoff - timedelta(minutes=index),
+            ))
         db.commit()
 
     response = client.get("/api/analysis/nfl-slate", params={"date": "2027-01-03"})
@@ -4886,5 +4903,7 @@ def test_nfl_daily_slate_exposes_schedule_and_explicit_odds_coverage(monkeypatch
     assert event["away_team"]["id"] == "GB"
     assert event["venue"] == "Soldier Field"
     assert event["odds_coverage"]["has_moneyline"] is True
+    assert event["odds_coverage"]["has_total"] is True
+    assert event["odds_coverage"]["stored_quote_count"] == 107
     assert event["odds_coverage"]["has_spread"] is False
     assert event["model_status"] == "research_only_not_ranked"
