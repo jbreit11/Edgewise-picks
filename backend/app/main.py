@@ -2017,38 +2017,46 @@ def get_player_prop_baseline(
             "comparison_games": len(recent_five) + len(previous_five),
         }
     recency_weighted_baseline = None
-    if line is not None and len(values) >= 8:
-        # Newest game receives weight 1.0; older games decay gradually.
-        # This is a transparent descriptive baseline, not a calibrated forecast.
+    if len(values) >= 8:
+        # The central estimate must not depend on a sportsbook line being supplied.
+        # Line-relative frequencies are added only when a line is available.
+        # This remains a descriptive baseline, not a calibrated forecast.
         weights = [0.85 ** index for index in range(len(values))]
         total_weight = sum(weights)
         weighted_average = sum(value * weight for value, weight in zip(values, weights)) / total_weight
-        weighted_over = sum(weight for value, weight in zip(values, weights) if value > line) / total_weight
-        weighted_under = sum(weight for value, weight in zip(values, weights) if value < line) / total_weight
-        weighted_push = sum(weight for value, weight in zip(values, weights) if value == line) / total_weight
         weighted_variance = sum(
             weight * (value - weighted_average) ** 2
             for value, weight in zip(values, weights)
         ) / total_weight
+        weighted_std_dev = math.sqrt(weighted_variance)
         recency_weighted_baseline = {
             "games_sampled": len(values),
             "estimated_value": round(weighted_average, 3),
-            "historical_weighted_over_rate_pct": round(weighted_over * 100, 1),
-            "historical_weighted_under_rate_pct": round(weighted_under * 100, 1),
-            "historical_weighted_push_rate_pct": round(weighted_push * 100, 1),
+            "historical_weighted_over_rate_pct": (
+                round(sum(weight for value, weight in zip(values, weights) if value > line) / total_weight * 100, 1)
+                if line is not None else None
+            ),
+            "historical_weighted_under_rate_pct": (
+                round(sum(weight for value, weight in zip(values, weights) if value < line) / total_weight * 100, 1)
+                if line is not None else None
+            ),
+            "historical_weighted_push_rate_pct": (
+                round(sum(weight for value, weight in zip(values, weights) if value == line) / total_weight * 100, 1)
+                if line is not None else None
+            ),
             "unweighted_average": round(sum(values) / len(values), 3),
             "last_5_average": round(sum(values[:5]) / min(len(values), 5), 3),
-            "weighted_standard_deviation": round(math.sqrt(weighted_variance), 3),
-            "line_gap": round(weighted_average - line, 3),
+            "weighted_standard_deviation": round(weighted_std_dev, 3),
+            "line_gap": round(weighted_average - line, 3) if line is not None else None,
             "line_distance_in_standard_deviations": (
-                round((weighted_average - line) / math.sqrt(weighted_variance), 3)
-                if weighted_variance > 0 else None
+                round((weighted_average - line) / weighted_std_dev, 3)
+                if line is not None and weighted_std_dev > 0 else None
             ),
-            "one_sd_lower": round(weighted_average - math.sqrt(weighted_variance), 3),
-            "one_sd_upper": round(weighted_average + math.sqrt(weighted_variance), 3),
+            "one_sd_lower": round(weighted_average - weighted_std_dev, 3),
+            "one_sd_upper": round(weighted_average + weighted_std_dev, 3),
             "recency_decay": 0.85,
             "minimum_sample_gate": 8,
-            "note": "Recency-weighted historical baseline only. Rates are weighted sample frequencies, not calibrated future probabilities; no opponent, workload, injury, pace, or market adjustment is applied.",
+            "note": "Recency-weighted historical baseline only. Line-relative rates, when shown, are weighted historical sample frequencies—not calibrated future probabilities. No opponent, workload, injury, pace, or market adjustment is applied.",
         }
 
     return {
