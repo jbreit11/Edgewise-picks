@@ -21,6 +21,8 @@ type PropBaseline = { requested_opponent_team_id?: string | null; requested_oppo
 type NflSlateEvent = { event_id: string; event_key: string; name: string; event_start_at: string | null; status: string; completed: boolean; home_team: { id: string; name: string | null; score: string | null }; away_team: { id: string; name: string | null; score: string | null }; venue: string | null; odds_coverage: { stored_quote_count: number; markets_available: string[]; has_moneyline: boolean; has_spread: boolean; has_total: boolean }; model_status: string };
 type NflSlate = { sport: string; date: string | null; provider: string | null; checked_at: string | null; events: NflSlateEvent[]; event_count: number; events_with_any_stored_odds: number; warning: string };
 type NflPlayerProjection = { rank: number; player_id: string; player_name: string; position: string | null; metric: string; opportunity_metric: string; estimated_value: number; recency_weighted_efficiency_per_opportunity: number; recent_opportunities_per_game: number; usage_change_pct_vs_previous_five: number | null; efficiency_stddev_per_opportunity: number; efficiency_cv_pct: number | null; production_games: number; paired_games: number; recent_paired_games: number; latest_game_at: string; method: string };
+type NflTouchdownPlayer = { rank: number; player_id: string; player_name: string; position: string | null; games_sampled: number; total_rushing_receiving_tds: number; td_per_game: number; recency_weighted_td_per_game: number; games_with_td: number; historical_td_scoring_rate_pct: number; last_five_tds: number; last_five_games_with_td: number; latest_game_at: string };
+type NflTouchdownBoard = { generated_at: string; players_ranked: number; eligible_players_before_limit: number; excluded_insufficient_games: number; minimum_games: number; players: NflTouchdownPlayer[]; warning: string };
 type NflProjectionBoard = { metric: string; generated_at: string; players_ranked: number; eligible_players_before_limit: number; excluded_insufficient_production: number; excluded_insufficient_usage: number; minimum_production_games: number; minimum_paired_usage_games: number; recent_usage_window: number; players: NflPlayerProjection[]; model_status: string; warning: string };
 type PlayerReadinessCoverage = { sport: string; league: string; metric: string; source: string; observation_count: number; player_count: number; event_count: number; game_level_observation_count: number; game_level_player_count: number; game_level_event_count: number; latest_game_at: string | null; latest_observed_at: string | null };
 type PlayerReadiness = { generated_at: string; sports_with_numeric_player_data: { sport: string; leagues_with_player_data: number; distinct_metrics: string[]; observation_rows: number; coverage_groups: number }[]; coverage: PlayerReadinessCoverage[]; sports_not_yet_observed: string[]; model_readiness_note: string };
@@ -246,6 +248,9 @@ export default function SportsDataCenter() {
   const [nflProjectionBoard, setNflProjectionBoard] = useState<NflProjectionBoard | null>(null);
   const [nflProjectionLoading, setNflProjectionLoading] = useState(false);
   const [nflProjectionError, setNflProjectionError] = useState('');
+  const [nflTouchdownBoard, setNflTouchdownBoard] = useState<NflTouchdownBoard | null>(null);
+  const [nflTouchdownLoading, setNflTouchdownLoading] = useState(false);
+  const [nflTouchdownError, setNflTouchdownError] = useState('');
   const [playerReadiness, setPlayerReadiness] = useState<PlayerReadiness | null>(null);
   const [playerReadinessLoading, setPlayerReadinessLoading] = useState(false);
   const [playerReadinessError, setPlayerReadinessError] = useState('');
@@ -376,6 +381,18 @@ export default function SportsDataCenter() {
     finally { setNflProjectionLoading(false); }
   }
 
+  async function loadNflTouchdownResearch() {
+    if (!API_BASE) { setNflTouchdownError('The backend must be hosted before touchdown research can load.'); return; }
+    setNflTouchdownLoading(true); setNflTouchdownError('');
+    try {
+      const response = await fetch(API_BASE + '/api/analysis/nfl-touchdown-research?limit=100');
+      if (!response.ok) throw new Error('NFL touchdown research failed (' + response.status + ').');
+      const payload = await response.json();
+      setNflTouchdownBoard({ ...payload, players: Array.isArray(payload.players) ? payload.players : [] });
+    } catch (err) { setNflTouchdownError(err instanceof Error ? err.message : 'Could not load touchdown research.'); }
+    finally { setNflTouchdownLoading(false); }
+  }
+
   async function loadScoreboard() {
     if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
     setLoading(true); setError(''); setMessage(''); setQuotes({});
@@ -489,6 +506,19 @@ export default function SportsDataCenter() {
         })()}
         <p className="muted smallnote">{nflProjectionBoard.warning}</p>
       </div>}
+    </div>
+    <div className="panel nfl-touchdown-panel">
+      <div className="panelhead"><div><h3>NFL touchdown history board</h3><p className="muted smallnote">Historical rushing + receiving TD production, not anytime-TD probabilities.</p></div>
+        <button type="button" onClick={loadNflTouchdownResearch} disabled={nflTouchdownLoading}>{nflTouchdownLoading ? 'Loading TD history…' : 'Load touchdown board'}</button>
+      </div>
+      {nflTouchdownError && <p className="error">{nflTouchdownError}</p>}
+      {nflTouchdownBoard && <>
+        <p className="muted smallnote">{nflTouchdownBoard.eligible_players_before_limit} eligible players · minimum {nflTouchdownBoard.minimum_games} game-level stat games · {nflTouchdownBoard.excluded_insufficient_games} excluded for insufficient history.</p>
+        {nflTouchdownBoard.players.length ? <div className="tablewrap"><table><thead><tr><th>Rank</th><th>Player</th><th>Pos.</th><th>Weighted TD / game</th><th>TDs / games</th><th>Games with TD</th><th>Last 5 TDs</th></tr></thead><tbody>
+          {nflTouchdownBoard.players.map(player => <tr key={player.player_id}><td>{player.rank}</td><td><strong>{player.player_name}</strong></td><td>{player.position || '—'}</td><td>{player.recency_weighted_td_per_game.toFixed(2)}</td><td>{player.total_rushing_receiving_tds} / {player.games_sampled}</td><td>{player.historical_td_scoring_rate_pct.toFixed(1)}%</td><td>{player.last_five_tds.toFixed(1)} ({player.last_five_games_with_td}/5)</td></tr>)}
+        </tbody></table></div> : <p className="muted smallnote">No players meet the minimum game-level TD history requirement in the stored data.</p>}
+        <p className="muted smallnote">{nflTouchdownBoard.warning}</p>
+      </>}
     </div>
     <div className="panel odds-health-panel">
       <div className="panelhead"><div><h3>NFL odds feed health</h3><p className="muted smallnote">Checks the newest stored quote per bookmaker and market. Fresh means updated within 15 minutes.</p></div>
