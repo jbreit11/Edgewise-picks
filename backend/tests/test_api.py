@@ -5078,6 +5078,13 @@ def test_player_model_readiness_reports_numeric_coverage_by_sport_league_and_met
                 observed_at=observed, context={"stat_scope": "game"},
             ),
             DataObservation(
+                sport="nfl", league="NFL", event_key="nfl:season-aggregate",
+                event_start_at=start, entity_type="player", entity_id="wr-season",
+                entity_name="Season Aggregate", metric="receiving_yards",
+                value_number=900, source="test-feed", source_record_id="cov-season",
+                observed_at=observed, context={"stat_scope": "season"},
+            ),
+            DataObservation(
                 sport="nfl", league="NFL", event_key="nfl:coverage-1",
                 event_start_at=start, entity_type="event", entity_id="event-1",
                 entity_name="Test Game", metric="game_status",
@@ -5094,6 +5101,15 @@ def test_player_model_readiness_reports_numeric_coverage_by_sport_league_and_met
     assert set(sports) == {"nfl", "nhl"}
     assert sports["nfl"]["distinct_metrics"] == ["receiving_yards", "targets"]
     assert sports["nfl"]["leagues_with_player_data"] == 1
-    assert all(item["observation_count"] == 1 for item in payload["coverage"])
+    nfl_yards = next(
+        item for item in payload["coverage"]
+        if item["sport"] == "nfl" and item["metric"] == "receiving_yards"
+    )
+    assert nfl_yards["observation_count"] == 2
+    assert nfl_yards["game_level_observation_count"] == 1
+    assert nfl_yards["game_level_player_count"] == 1
+    assert nfl_yards["game_level_event_count"] == 1
+    assert nfl_yards["latest_game_at"] == start.isoformat()
+    assert all(item["observation_count"] == 1 for item in payload["coverage"] if item["metric"] != "receiving_yards")
     assert "ncaab" in payload["sports_not_yet_observed"]
     assert "do not prove complete seasons" in payload["model_readiness_note"]
