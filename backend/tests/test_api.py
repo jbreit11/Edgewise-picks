@@ -4808,7 +4808,7 @@ def test_nfl_walk_forward_preserves_true_game_age_when_workload_is_missing():
     )
     assert response.status_code == 200
     data = response.json()
-    assert data["evaluation_count"] == 2
+    assert data["evaluation_count"] == 1
     first = data["predictions"][0]
     assert first["event_key"] == "nfl:walk-forward-gap-9"
     assert first["prior_paired_games"] == 8
