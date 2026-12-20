@@ -5003,6 +5003,46 @@ def test_nfl_player_projection_leaderboard_ranks_receivers_from_targets_and_yard
     assert "not calibrated" in data["warning"]
 
 
+def test_nfl_player_projection_leaderboard_uses_pass_attempts_for_passing_yards():
+    from app.models import DataObservation
+
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    with TestingSessionLocal() as db:
+        for index in range(8):
+            kickoff = base - timedelta(days=7 * index)
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "feature-qb", "entity_name": "Feature Quarterback",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:feature-qb-game-{index}",
+                "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "position": "QB"},
+            }
+            db.add(DataObservation(
+                **common, metric="passing_yards", value_number=240 + index * 5,
+                source_record_id=f"feature-qb-yards-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="attempts", value_number=30,
+                source_record_id=f"feature-qb-attempts-{index}",
+            ))
+        db.commit()
+
+    response = client.get(
+        "/api/analysis/nfl-player-projections",
+        params={"metric": "passing_yards", "limit": 10},
+    )
+    assert response.status_code == 200
+    player = response.json()["players"][0]
+    assert player["player_id"] == "feature-qb"
+    assert player["position"] == "QB"
+    assert player["opportunity_metric"] == "attempts"
+    assert player["paired_games"] == 8
+    assert player["recent_opportunities_per_game"] == pytest.approx(30.0)
+    assert player["estimated_value"] > 240
+
+
 def test_nfl_player_projection_leaderboard_rejects_unsupported_metrics():
     response = client.get(
         "/api/analysis/nfl-player-projections",
