@@ -1438,6 +1438,9 @@ def test_nflverse_data_uses_free_release_csv(monkeypatch):
     assert result["row_count"] == 1
     assert "injuries_2026.csv" in captured["url"]
     assert result["provider"] == "nflverse"
+    pbp = data_sources.nflverse_data("play_by_play", 2026)
+    assert pbp["resource"] == "play_by_play"
+    assert "play_by_play_2026.csv" in captured["url"]
 
 
 def test_nflverse_rejects_seasonless_player_stats():
