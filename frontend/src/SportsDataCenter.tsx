@@ -549,6 +549,7 @@ export default function SportsDataCenter() {
                     <article><small>MAE CHANGE VS BASELINE</small><strong>{validation.comparison.mae_improvement_pct == null ? '—' : (validation.comparison.mae_improvement_pct > 0 ? '+' : '') + validation.comparison.mae_improvement_pct + '%'}</strong><small>{validation.comparison.opportunity_lower_error_games} of {validation.evaluation_count} games had lower opportunity error</small></article>
                   </div>
                   <p className="muted smallnote">{validation.methodology}</p>
+                  <p className="muted smallnote">Excluded historical targets: {Object.values(validation.skipped_targets).reduce((total, count) => total + count, 0)} ({Object.entries(validation.skipped_targets).map(([reason, count]) => reason.replaceAll('_', ' ') + ': ' + count).join(' · ')}). A small eligible sample should not be treated as strong evidence.</p>
                   <p className="muted smallnote">{validation.warning}</p>
                   {validation.predictions.length > 0 && <details><summary>Review individual historical predictions</summary>
                     <div className="tablewrap"><table><thead><tr><th>Game</th><th>Actual</th><th>Baseline</th><th>Opportunity</th><th>Workload</th></tr></thead><tbody>
