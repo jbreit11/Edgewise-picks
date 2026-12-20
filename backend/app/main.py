@@ -1502,6 +1502,79 @@ def backtest_nfl_opportunity_scenarios(
     }
 
 
+@app.get("/api/analysis/player-model-readiness")
+def get_player_model_readiness(db: Session = Depends(get_db)):
+    """Report observed player-stat coverage before enabling sport-specific models."""
+    rows = db.execute(
+        select(
+            DataObservation.sport,
+            DataObservation.league,
+            DataObservation.metric,
+            DataObservation.source,
+            func.count(DataObservation.id).label("observation_count"),
+            func.count(func.distinct(DataObservation.entity_id)).label("player_count"),
+            func.count(func.distinct(DataObservation.event_key)).label("event_count"),
+            func.max(DataObservation.observed_at).label("latest_observed_at"),
+        )
+        .where(
+            DataObservation.entity_type == "player",
+            DataObservation.value_number.is_not(None),
+            DataObservation.metric != "",
+        )
+        .group_by(
+            DataObservation.sport,
+            DataObservation.league,
+            DataObservation.metric,
+            DataObservation.source,
+        )
+        .order_by(
+            DataObservation.sport,
+            DataObservation.league,
+            DataObservation.metric,
+            DataObservation.source,
+        )
+    ).all()
+
+    coverage = [{
+        "sport": row.sport,
+        "league": row.league,
+        "metric": row.metric,
+        "source": row.source,
+        "observation_count": int(row.observation_count or 0),
+        "player_count": int(row.player_count or 0),
+        "event_count": int(row.event_count or 0),
+        "latest_observed_at": as_utc(row.latest_observed_at).isoformat() if row.latest_observed_at else None,
+    } for row in rows]
+    by_sport = {}
+    for item in coverage:
+        summary = by_sport.setdefault(item["sport"], {
+            "sport": item["sport"], "leagues": set(), "metrics": set(),
+            "players": set(), "events": set(), "observations": 0,
+        })
+        summary["leagues"].add(item["league"])
+        summary["metrics"].add(item["metric"])
+        summary["players"].update((item["league"], item["source"], item["metric"], str(i))
+                                  for i in range(item["player_count"]))
+        summary["events"].update((item["league"], item["source"], item["metric"], str(i))
+                                 for i in range(item["event_count"]))
+        summary["observations"] += item["observation_count"]
+
+    sports = [{
+        "sport": sport,
+        "leagues_with_player_data": len(summary["leagues"]),
+        "distinct_metrics": sorted(summary["metrics"]),
+        "observation_rows": summary["observations"],
+        "coverage_groups": sum(1 for item in coverage if item["sport"] == sport),
+    } for sport, summary in sorted(by_sport.items())]
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "sports_with_numeric_player_data": sports,
+        "coverage": coverage,
+        "model_readiness_note": "Coverage counts describe stored numeric player observations only. They do not prove complete seasons, game-log consistency, point-in-time safety, usable opportunity pairings, or predictive accuracy. A sport-specific model must pass its own data-quality and walk-forward validation gates before producing projections.",
+        "sports_not_yet_observed": [sport for sport in ["nfl", "ncaab", "nhl", "mlb", "nba", "wnba", "soccer", "international_hockey", "international_basketball"] if sport not in by_sport],
+    }
+
+
 @app.get("/api/analysis/nfl-player-projections")
 def get_nfl_player_projections(
     metric: str = Query(default="receiving_yards", min_length=1, max_length=100),
