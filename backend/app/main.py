@@ -1693,11 +1693,14 @@ def get_nfl_player_projections(
         if len(recent_pairs) < 3:
             excluded_insufficient_usage += 1
             continue
+        # Preserve each pair's true age while avoiding a repeated
+        # linear scan through the production history for every observation.
+        production_age_by_event = {
+            row.event_key: index
+            for index, (row, _) in enumerate(production_rows)
+        }
         pair_weights = [
-            0.85 ** next(
-                index for index, (production_row, _) in enumerate(production_rows)
-                if production_row.event_key == row.event_key
-            )
+            0.85 ** production_age_by_event[row.event_key]
             for row, _, _ in pairs
         ]
         weight_total = sum(pair_weights)
