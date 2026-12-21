@@ -5523,3 +5523,21 @@ def test_elo_walk_forward_backtest_refuses_too_small_history():
     result = main_module.evaluate_elo_walk_forward([], minimum_training_games=5, holdout_games=10)
     assert result["status"] == "insufficient_history"
     assert result["evaluated_games"] == 0
+
+
+def test_nfl_play_by_play_ignores_out_of_range_field_position_for_red_zone_props():
+    rows = data_sources.normalize_nfl_rows("play_by_play", [
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+         "game_date": "2026-11-29", "posteam": "GB", "defteam": "CHI",
+         "yardline_100": -2, "pass_attempt": 1, "receiver_player_id": "WR1",
+         "receiver_player_name": "Wide Receiver"},
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+         "game_date": "2026-11-29", "posteam": "GB", "defteam": "CHI",
+         "yardline_100": 101, "rush_attempt": 1, "rusher_player_id": "RB1",
+         "rusher_player_name": "Running Back"},
+    ], observed_at="2026-12-20T12:00:00+00:00")
+    values = {(row["entity_id"], row["metric"]): row["value_number"] for row in rows}
+    assert values[("WR1", "red_zone_targets")] == 0
+    assert values[("WR1", "inside_5_targets")] == 0
+    assert values[("RB1", "red_zone_carries")] == 0
+    assert values[("RB1", "inside_5_carries")] == 0
