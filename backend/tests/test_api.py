@@ -1709,7 +1709,10 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     assert coverage["entity_type"] == "event"
     assert coverage["value_number"] == 1
     assert coverage["context"]["source_rows_seen"] == 5
-    assert "not a player participation list" in coverage["context"]["coverage_semantics"]
+    assert coverage["context"]["rows_with_game_date"] == 4
+    assert coverage["context"]["rows_missing_game_date"] == 1
+    assert coverage["context"]["game_dates_seen"] == ["2026-11-29"]
+    assert "not complete game coverage" in coverage["context"]["coverage_semantics"]
     assert all(row["event_start_at"].isoformat().startswith("2026-11-29") for row in rows)
     coverage = next(row for row in rows if row["metric"] == "play_by_play_coverage")
     assert coverage["entity_type"] == "event"
