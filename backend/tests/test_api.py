@@ -1692,11 +1692,15 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
          "posteam": "GB", "defteam": "CHI", "yardline_100": 30,
          "goal_to_go": 0, "pass_attempt": 1, "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI", "game_date": "2026-11-29",
+         "posteam": "GB", "defteam": "CHI", "yardline_100": 3,
+         "goal_to_go": "1.0", "pass_attempt": 1, "receiver_player_id": "WR1",
+         "receiver_player_name": "Wide Receiver"},
     ], observed_at="2026-12-20T12:00:00+00:00")
     values = {(row["entity_id"], row["metric"]): row["value_number"] for row in rows}
-    assert values[("WR1", "red_zone_targets")] == 2
-    assert values[("WR1", "inside_5_targets")] == 1
-    assert values[("WR1", "goal_to_go_targets")] == 1
+    assert values[("WR1", "red_zone_targets")] == 3
+    assert values[("WR1", "inside_5_targets")] == 2
+    assert values[("WR1", "goal_to_go_targets")] == 2
     assert values[("RB1", "red_zone_carries")] == 1
     assert values[("RB1", "inside_5_carries")] == 1
     assert values[("RB1", "goal_to_go_carries")] == 1
@@ -1704,7 +1708,7 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     coverage = next(row for row in rows if row["metric"] == "play_by_play_coverage")
     assert coverage["entity_type"] == "event"
     assert coverage["value_number"] == 1
-    assert coverage["context"]["source_rows_seen"] == 4
+    assert coverage["context"]["source_rows_seen"] == 5
     assert "not a player participation list" in coverage["context"]["coverage_semantics"]
     assert all(row["event_start_at"].isoformat().startswith("2026-11-29") for row in rows)
     coverage = next(row for row in rows if row["metric"] == "play_by_play_coverage")
