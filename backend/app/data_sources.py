@@ -751,14 +751,14 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 continue
             event_key = f"nfl:{game_key}"
             opportunities = []
-            if str(row.get("pass_attempt") or "").strip() in {"1", "1.0", "true", "True"}:
+            if str(row.get("pass_attempt") or "").strip().casefold() in {"1", "1.0", "true", "yes"}:
                 receiver_id = str(row.get("receiver_player_id") or "").strip()
                 if receiver_id:
                     opportunities.append((receiver_id, str(row.get("receiver_player_name") or receiver_id),
                         "target", "red_zone_targets" if yardline is not None and yardline <= 20 else None,
                         "inside_5_targets" if yardline is not None and yardline <= 5 else None,
                         "goal_to_go_targets" if goal_to_go else None))
-            if str(row.get("rush_attempt") or "").strip() in {"1", "1.0", "true", "True"}:
+            if str(row.get("rush_attempt") or "").strip().casefold() in {"1", "1.0", "true", "yes"}:
                 rusher_id = str(row.get("rusher_player_id") or "").strip()
                 if rusher_id:
                     opportunities.append((rusher_id, str(row.get("rusher_player_name") or rusher_id),
