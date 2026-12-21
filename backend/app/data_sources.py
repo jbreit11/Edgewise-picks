@@ -750,6 +750,15 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             if not game_key:
                 continue
             event_key = f"nfl:{game_key}"
+            # nflverse PBP includes game_date. Preserve it on player/game
+            # opportunity rows so walk-forward research can apply kickoff cutoffs.
+            raw_game_date = row.get("game_date") or row.get("gameday")
+            try:
+                event_start = datetime.fromisoformat(str(raw_game_date).replace("Z", "+00:00")) if raw_game_date else None
+                if event_start is not None and event_start.tzinfo is None:
+                    event_start = event_start.replace(tzinfo=timezone.utc)
+            except ValueError:
+                event_start = None
             opportunities = []
             if str(row.get("pass_attempt") or "").strip().casefold() in {"1", "1.0", "true", "yes"}:
                 receiver_id = str(row.get("receiver_player_id") or "").strip()
@@ -769,6 +778,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 key = (game_key, pid)
                 record = play_opportunity_counts.setdefault(key, {
                     "player_id": pid, "player_name": pname, "game_id": game_key,
+                    "event_start_at": event_start,
                     "season": season, "week": week, "team": row.get("posteam"),
                     "opponent_team": row.get("defteam"),
                     "red_zone_targets": 0, "red_zone_carries": 0,
@@ -895,7 +905,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                        "inside_5_carries", "goal_to_go_targets", "goal_to_go_carries"):
             output.append({
                 "sport": "nfl", "league": "NFL", "event_key": event_key,
-                "event_start_at": None, "entity_type": "player",
+                "event_start_at": record["event_start_at"], "entity_type": "player",
                 "entity_id": record["player_id"], "entity_name": record["player_name"],
                 "metric": metric, "value_number": record[metric], "value_text": None,
                 "unit": "opportunities", "source": "nflverse",
