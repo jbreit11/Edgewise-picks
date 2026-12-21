@@ -5247,3 +5247,40 @@ def test_player_model_readiness_reports_numeric_coverage_by_sport_league_and_met
     assert all(item["observation_count"] == 1 for item in payload["coverage"] if item["metric"] != "receiving_yards")
     assert "ncaab" in payload["sports_not_yet_observed"]
     assert "do not prove complete seasons" in payload["model_readiness_note"]
+
+
+def test_elo_walk_forward_backtest_uses_chronological_holdout_only():
+    from types import SimpleNamespace
+    rows = []
+    base = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    for index in range(40):
+        start = base + timedelta(days=index)
+        home, away = ("A", "B") if index % 2 == 0 else ("B", "A")
+        home_score, away_score = (3, 1) if index % 3 else (1, 2)
+        event = f"walk-{index}"
+        for metric, entity, number, value_text in [
+            ("game_status", event, None, "Final"),
+            ("home_score", home, home_score, None),
+            ("away_score", away, away_score, None),
+        ]:
+            rows.append(SimpleNamespace(
+                event_key=event, metric=metric, entity_id=entity, entity_name=entity,
+                value_number=number, value_text=value_text,
+                observed_at=start + timedelta(hours=3), event_start_at=start,
+            ))
+    result = main_module.evaluate_elo_walk_forward(rows, minimum_training_games=5, holdout_games=10)
+    assert result["status"] == "evaluated"
+    assert result["training_games"] == 30
+    assert result["evaluated_games"] == 10
+    assert result["brier_score"] >= 0
+    assert result["coin_flip_baseline_brier_score"] >= 0
+    assert result["eligible_for_pick_ranking"] if "eligible_for_pick_ranking" in result else True
+    assert result["predictions"][0]["event_start_at"] == (base + timedelta(days=30)).isoformat()
+    assert "only earlier completed games" in result["note"]
+
+
+def test_elo_walk_forward_backtest_refuses_too_small_history():
+    from types import SimpleNamespace
+    result = main_module.evaluate_elo_walk_forward([], minimum_training_games=5, holdout_games=10)
+    assert result["status"] == "insufficient_history"
+    assert result["evaluated_games"] == 0
