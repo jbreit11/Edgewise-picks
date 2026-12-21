@@ -3,6 +3,14 @@ import { useState } from 'react';
 type Group = { name: string; bets_tested: number; wins: number; losses: number; pushes: number; win_rate_percent: number; net_profit: number; roi_percent: number };
 type EdgeScanRow = { sport:string; league:string; market_type:string; market_name:string; bookmaker:string; bets_tested:number; wins:number; losses:number; pushes:number; win_rate_percent:number; win_rate_95_ci_low_percent:number; win_rate_95_ci_high_percent:number; net_profit:number; roi_percent:number; sample_gate_passed:boolean; screening_status:string };
 type TierResult = { tier: 'Lean'|'Strong'|'Elite'; stake_per_bet: number; total_staked: number; net_profit: number; roi_percent: number; win_rate_percent: number };
+type EloResult = {
+  status: string; sport?: string; league?: string | null; games_available: number;
+  training_games: number; holdout_games_requested: number; evaluated_games: number;
+  skipped_insufficient_history: number; brier_score?: number; coin_flip_baseline_brier_score?: number;
+  brier_improvement_vs_baseline_percent?: number; log_loss?: number;
+  directional_accuracy_percent?: number; note: string;
+  predictions?: Array<{event_key:string;event_start_at:string;home_probability_percent:number;actual_home_result:number}>;
+};
 type BacktestResult = {
   start_date: string; end_date: string; bets_tested: number; wins: number; losses: number; pushes: number;
   win_rate_percent: number; win_rate_95_ci_low_percent: number; win_rate_95_ci_high_percent: number; total_staked: number; net_profit: number; roi_percent: number;
@@ -31,6 +39,26 @@ export default function BacktestDashboard() {
   const [edgeRows,setEdgeRows]=useState<EdgeScanRow[]>([]);
   const [edgeLoading,setEdgeLoading]=useState(false);
   const [edgeError,setEdgeError]=useState('');
+  const [eloSport,setEloSport]=useState('nfl');
+  const [eloLeague,setEloLeague]=useState('');
+  const [minimumTrainingGames,setMinimumTrainingGames]=useState('5');
+  const [holdoutGames,setHoldoutGames]=useState('100');
+  const [eloResult,setEloResult]=useState<EloResult|null>(null);
+  const [eloLoading,setEloLoading]=useState(false);
+  const [eloError,setEloError]=useState('');
+  async function runEloBacktest() {
+    setEloError(''); setEloResult(null);
+    if(!apiBase){setEloError('The live analysis service is not connected yet. The walk-forward test is available in the backend, but this screen cannot retrieve results until the API is hosted and VITE_API_BASE_URL is configured.');return;}
+    setEloLoading(true);
+    try {
+      const params=new URLSearchParams({sport:eloSport,minimum_training_games:minimumTrainingGames,holdout_games:holdoutGames});
+      if(eloLeague.trim())params.set('league',eloLeague.trim());
+      const response=await fetch(apiBase+'/api/analysis/elo-backtest?'+params.toString());
+      if(!response.ok)throw new Error(`Elo backtest failed (HTTP ${response.status}).`);
+      setEloResult(await response.json() as EloResult);
+    } catch(err) {setEloError(err instanceof Error?err.message:'Could not load the Elo walk-forward test.');}
+    finally {setEloLoading(false);}
+  }
   async function runBacktest(e:React.FormEvent) {
     e.preventDefault(); setError(''); setResult(null);
     if(!apiBase){setError('The live backtesting service has not been connected yet. The dashboard is ready, but historical results will not appear until the backend is deployed and connected.');return;}
@@ -72,6 +100,43 @@ export default function BacktestDashboard() {
       </form>
       {!apiBase&&!error&&<p className="hint">Not connected yet — no sample or made-up results are shown. The API must be deployed before this screen can retrieve historical data.</p>}
       {error&&<p className="error">{error}</p>}
+    </section>
+    <section className="panel">
+      <h2>Team Elo: chronological walk-forward test</h2>
+      <p className="muted">Tests whether a simple team-rating model predicts later games better than a 50/50 baseline. Earlier games build the ratings; the newest holdout games are evaluated in date order, with each prediction using only results available before that game.</p>
+      <div className="form">
+        <div className="two">
+          <label>Sport<select value={eloSport} onChange={e=>setEloSport(e.target.value)}><option value="nfl">NFL</option><option value="ncaab">NCAA basketball</option><option value="nhl">NHL</option><option value="soccer">Soccer</option><option value="basketball">Basketball</option><option value="hockey">Hockey</option><option value="baseball">Baseball</option></select></label>
+          <label>League (optional)<input value={eloLeague} onChange={e=>setEloLeague(e.target.value)} placeholder="e.g. NFL"/></label>
+        </div>
+        <div className="two">
+          <label>Minimum prior games per team<select value={minimumTrainingGames} onChange={e=>setMinimumTrainingGames(e.target.value)}><option value="3">3</option><option value="5">5</option><option value="8">8</option><option value="10">10</option></select></label>
+          <label>Holdout games<select value={holdoutGames} onChange={e=>setHoldoutGames(e.target.value)}><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option></select></label>
+        </div>
+        <button type="button" className="primary" disabled={eloLoading} onClick={runEloBacktest}>{eloLoading?'Testing Elo model…':'Run Elo walk-forward test'}</button>
+      </div>
+      {!apiBase&&!eloError&&<p className="hint">Backend connection pending. No placeholder performance numbers are shown.</p>}
+      {eloError&&<p className="error">{eloError}</p>}
+      {eloResult&&<>
+        {eloResult.status==='evaluated'?<>
+          <div className="stats">
+            <article><small>HOLDOUT GAMES SCORED</small><strong>{eloResult.evaluated_games.toLocaleString()}</strong></article>
+            <article><small>DIRECTIONAL ACCURACY</small><strong>{eloResult.directional_accuracy_percent?.toFixed(1)}%</strong></article>
+            <article><small>BRIER VS 50/50</small><strong>{eloResult.brier_improvement_vs_baseline_percent?.toFixed(1)}%</strong></article>
+          </div>
+          <div className="tablewrap"><table><tbody>
+            <tr><th>Training games</th><td>{eloResult.training_games.toLocaleString()}</td></tr>
+            <tr><th>Games available</th><td>{eloResult.games_available.toLocaleString()}</td></tr>
+            <tr><th>Holdout games skipped (insufficient team history)</th><td>{eloResult.skipped_insufficient_history.toLocaleString()}</td></tr>
+            <tr><th>Elo Brier score (lower is better)</th><td>{eloResult.brier_score?.toFixed(5)}</td></tr>
+            <tr><th>50/50 baseline Brier score</th><td>{eloResult.coin_flip_baseline_brier_score?.toFixed(5)}</td></tr>
+            <tr><th>Log loss (lower is better)</th><td>{eloResult.log_loss?.toFixed(5)}</td></tr>
+          </tbody></table></div>
+        </>:<p className="hint">Not enough historical games to evaluate this configuration. {eloResult.games_available} completed games were found.</p>}
+        <p className="muted smallnote">{eloResult.note}</p>
+        {eloResult.predictions?.length ? <div className="tablewrap"><table><thead><tr><th>Holdout event</th><th>Home win estimate</th><th>Actual</th></tr></thead><tbody>{eloResult.predictions.slice(-10).reverse().map(row=><tr key={row.event_key}><td>{row.event_key}<br/><small>{new Date(row.event_start_at).toLocaleDateString()}</small></td><td>{row.home_probability_percent.toFixed(1)}%</td><td>{row.actual_home_result===0.5?'Tie':row.actual_home_result===1?'Home win':'Away win'}</td></tr>)}</tbody></table></div>:null}
+      </>}
+      <p className="backtest-note">Research only: this is a two-way Elo diagnostic, not a betting recommendation, calibrated probability model, or proof of profitability. It is not yet eligible to rank picks.</p>
     </section>
     <section className="panel">
       <h2>Find softer leagues and markets</h2>
