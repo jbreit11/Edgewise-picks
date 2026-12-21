@@ -374,20 +374,46 @@ def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, hol
         + (1 - item["actual_home_result"]) * math.log(1 - min(max(item["home_probability_percent"] / 100, 1e-12), 1 - 1e-12))
         for item in predictions
     ) / count
-    accuracy = sum(
+    decisive = [item for item in predictions if item["actual_home_result"] != 0.5]
+    decisive_accuracy = sum(
         (item["home_probability_percent"] >= 50 and item["actual_home_result"] == 1)
         or (item["home_probability_percent"] < 50 and item["actual_home_result"] == 0)
-        for item in predictions
-    ) / count
+        for item in decisive
+    ) / len(decisive) if decisive else 0.0
+    calibration_bins = []
+    calibration_error = 0.0
+    for lower in range(0, 100, 10):
+        upper = lower + 10
+        bucket = [
+            item for item in predictions
+            if lower <= item["home_probability_percent"] < upper
+            or (upper == 100 and item["home_probability_percent"] == 100)
+        ]
+        if not bucket:
+            continue
+        predicted = sum(item["home_probability_percent"] / 100 for item in bucket) / len(bucket)
+        observed = sum(item["actual_home_result"] for item in bucket) / len(bucket)
+        calibration_error += len(bucket) / count * abs(predicted - observed)
+        calibration_bins.append({
+            "probability_range": f"{lower}-{upper}%",
+            "games": len(bucket),
+            "mean_predicted_home_win_probability_percent": round(predicted * 100, 2),
+            "observed_home_result_rate_percent": round(observed * 100, 2),
+        })
+    tie_games = sum(item["actual_home_result"] == 0.5 for item in predictions)
     return {
         "games_available": len(games), "training_games": len(training),
         "holdout_games_requested": holdout_games, "evaluated_games": count,
         "skipped_insufficient_history": skipped,
         "brier_score": round(brier, 5), "coin_flip_baseline_brier_score": round(baseline_brier, 5),
         "brier_improvement_vs_baseline_percent": round((baseline_brier - brier) / baseline_brier * 100, 2) if baseline_brier else 0.0,
-        "log_loss": round(log_loss, 5), "directional_accuracy_percent": round(accuracy * 100, 2),
+        "log_loss": round(log_loss, 5),
+        "directional_accuracy_percent": round(decisive_accuracy * 100, 2),
+        "decisive_games": len(decisive), "tie_games": tie_games,
+        "expected_calibration_error": round(calibration_error, 5),
+        "calibration_bins": calibration_bins,
         "status": "evaluated", "predictions": predictions,
-        "note": "Chronological walk-forward holdout: each prediction uses only earlier completed games. This is an exploratory two-way Elo test, not proof of profitability or calibrated betting value; ties are scored as half a home win.",
+        "note": "Chronological walk-forward holdout: each prediction uses only earlier completed games. Directional accuracy excludes ties; Brier score and calibration treat a tie as half a home win. This is an exploratory two-way Elo test, not proof of profitability or calibrated betting value.",
     }
 
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
