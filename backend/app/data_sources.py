@@ -659,6 +659,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     output = []
     play_opportunity_counts = {}
+    play_by_play_games = {}
     for row_index, row in enumerate(rows):
         season = row.get("season") or ""
         week = row.get("week") or ""
@@ -750,6 +751,12 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             if not game_key:
                 continue
             event_key = f"nfl:{game_key}"
+            coverage = play_by_play_games.setdefault(game_key, {
+                "event_start_at": None, "season": season, "week": week,
+                "rows_seen": 0, "home_team": row.get("home_team"),
+                "away_team": row.get("away_team"),
+            })
+            coverage["rows_seen"] += 1
             # nflverse PBP includes game_date. Preserve it on player/game
             # opportunity rows so walk-forward research can apply kickoff cutoffs.
             raw_game_date = row.get("game_date") or row.get("gameday")
@@ -759,6 +766,8 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     event_start = event_start.replace(tzinfo=timezone.utc)
             except ValueError:
                 event_start = None
+            if event_start is not None:
+                coverage["event_start_at"] = event_start
             opportunities = []
             if str(row.get("pass_attempt") or "").strip().casefold() in {"1", "1.0", "true", "yes"}:
                 receiver_id = str(row.get("receiver_player_id") or "").strip()
@@ -899,6 +908,23 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "observed_at": timestamp,
                     "context": {**base_context, "stat_scope": "game" if game_id else "unknown", "game_id": str(game_id) if game_id else None},
                 })
+    # Explicit game-level evidence that PBP rows were received.
+    for game_id, coverage in play_by_play_games.items():
+        event_key = f"nfl:{game_id}"
+        output.append({
+            "sport": "nfl", "league": "NFL", "event_key": event_key,
+            "event_start_at": coverage["event_start_at"], "entity_type": "event",
+            "entity_id": game_id,
+            "entity_name": f"{coverage.get('away_team') or ''} at {coverage.get('home_team') or ''}",
+            "metric": "play_by_play_coverage", "value_number": 1.0, "value_text": None,
+            "unit": "covered_game", "source": "nflverse",
+            "source_record_id": f"{event_key}:play_by_play_coverage",
+            "observed_at": timestamp,
+            "context": {"season": coverage["season"], "week": coverage["week"],
+                "game_id": game_id, "stat_scope": "game",
+                "source_rows_seen": coverage["rows_seen"],
+                "coverage_semantics": "PBP rows received; not a player participation list."},
+        })
     for record in play_opportunity_counts.values():
         event_key = f"nfl:{record['game_id']}"
         for metric in ("red_zone_targets", "red_zone_carries", "inside_5_targets",
