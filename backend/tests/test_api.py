@@ -1564,7 +1564,17 @@ def test_nfl_snap_count_refresh_maps_pfr_ids_to_gsis_and_attaches_game_context(m
     assert snap.context["pfr_player_id"] == "pfr-123"
     assert snap.context["opponent_team"] == "CHI"
     assert snap.context["home_away"] == "away"
+    assert snap.context["game_date"] == "2026-12-19"
     assert snap.event_start_at is not None
+    assert snap.event_start_at.isoformat().startswith("2026-12-19T18:00:00")
+    # Snap participation alone must not be converted into zero red-zone usage:
+    # PBP coverage and player-level opportunities are separate evidence.
+    fabricated_zero = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:football:NFL:401777778",
+        DataObservation.entity_id == "gsis-123",
+        DataObservation.metric == "red_zone_targets",
+    ).first()
+    assert fabricated_zero is None
     db.close()
 
 
