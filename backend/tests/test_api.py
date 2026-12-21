@@ -1666,19 +1666,19 @@ def test_nfl_injury_rows_normalize_player_status_and_provenance():
 
 def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     rows = data_sources.normalize_nfl_rows("play_by_play", [
-        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI", "game_date": "2026-11-29",
          "game_date": "2026-11-29", "posteam": "GB", "defteam": "CHI", "yardline_100": 18,
          "goal_to_go": 0, "pass_attempt": "TRUE", "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
-        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI", "game_date": "2026-11-29",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 4,
          "goal_to_go": 1, "pass_attempt": 1, "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
-        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI", "game_date": "2026-11-29",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 2,
          "goal_to_go": 1, "rush_attempt": "yes", "rusher_player_id": "RB1",
          "rusher_player_name": "Running Back"},
-        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI", "game_date": "2026-11-29",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 30,
          "goal_to_go": 0, "pass_attempt": 1, "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
@@ -1691,6 +1691,11 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     assert values[("RB1", "inside_5_carries")] == 1
     assert values[("RB1", "goal_to_go_carries")] == 1
     assert all(row["context"]["stat_scope"] == "game" for row in rows)
+    coverage = next(row for row in rows if row["metric"] == "play_by_play_coverage")
+    assert coverage["entity_type"] == "event"
+    assert coverage["value_number"] == 1
+    assert coverage["context"]["source_rows_seen"] == 4
+    assert "not a player participation list" in coverage["context"]["coverage_semantics"]
     assert all(row["event_start_at"].isoformat().startswith("2026-11-29") for row in rows)
     coverage = next(row for row in rows if row["metric"] == "play_by_play_coverage")
     assert coverage["entity_type"] == "event"
