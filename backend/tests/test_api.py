@@ -1666,7 +1666,7 @@ def test_nfl_injury_rows_normalize_player_status_and_provenance():
 
 def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     rows = data_sources.normalize_nfl_rows("play_by_play", [
-        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI", "game_date": "2026-11-29",
+        {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
          "game_date": "2026-11-29", "posteam": "GB", "defteam": "CHI", "yardline_100": 18,
          "goal_to_go": 0, "pass_attempt": "TRUE", "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
