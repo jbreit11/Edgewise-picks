@@ -746,7 +746,7 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 yardline = float(row.get("yardline_100"))
             except (TypeError, ValueError):
                 yardline = None
-            goal_to_go = str(row.get("goal_to_go") or "").strip().lower() in {"1", "true", "yes"}
+            goal_to_go = str(row.get("goal_to_go") or "").strip().casefold() in {"1", "1.0", "true", "yes"}
             game_key = str(game_id or "")
             if not game_key:
                 continue
