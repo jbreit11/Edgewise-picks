@@ -1,4 +1,4 @@
-const CACHE = 'edgewise-v021';
+const CACHE = 'edgewise-v022';
 const BASE = '/Edgewise-picks/';
 
 self.addEventListener('install', event => {
@@ -27,7 +27,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API responses: stale odds, scores, or player data can mislead.
+  // Live API data must always come from the network, never a stale app cache.
   if (url.pathname.includes('/api/')) return;
 
   if (request.mode === 'navigate') {
@@ -45,17 +45,21 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Cache-first for app assets, refreshing the cache after a successful fetch.
+  // Return cached assets quickly, refresh them in the background, and
+  // explicitly handle network failures even when a cached response exists.
   event.respondWith(
     caches.match(request).then(cached => {
-      const network = fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put(request, copy));
-        }
-        return response;
-      });
-      return cached || network.catch(() => caches.match(BASE));
+      const network = fetch(request)
+        .then(response => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then(cache => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached || caches.match(BASE));
+
+      return cached || network;
     })
   );
 });
