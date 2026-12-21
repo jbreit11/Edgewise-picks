@@ -1667,7 +1667,7 @@ def test_nfl_injury_rows_normalize_player_status_and_provenance():
 def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     rows = data_sources.normalize_nfl_rows("play_by_play", [
         {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
-         "posteam": "GB", "defteam": "CHI", "yardline_100": 18,
+         "game_date": "2026-11-29", "posteam": "GB", "defteam": "CHI", "yardline_100": 18,
          "goal_to_go": 0, "pass_attempt": "TRUE", "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
         {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
@@ -1691,6 +1691,7 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     assert values[("RB1", "inside_5_carries")] == 1
     assert values[("RB1", "goal_to_go_carries")] == 1
     assert all(row["context"]["stat_scope"] == "game" for row in rows)
+    assert all(row["event_start_at"].isoformat().startswith("2026-11-29") for row in rows)
 
 
 def test_nfl_player_stats_normalize_numeric_metrics():
