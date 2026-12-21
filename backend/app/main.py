@@ -1901,6 +1901,137 @@ def get_nfl_player_projections(
     }
 
 
+@app.get("/api/backtest/nfl-red-zone-td-signal")
+def backtest_nfl_red_zone_td_signal(
+    prior_games: int = Query(default=5, ge=3, le=10),
+    opportunity_threshold: float = Query(default=1.0, ge=0, le=10),
+    db: Session = Depends(get_db),
+):
+    """Walk-forward diagnostic: prior red-zone usage vs next-game TD outcomes; not betting ROI."""
+    now_utc = datetime.now(timezone.utc)
+    metrics = (
+        "rushing_tds", "receiving_tds", "red_zone_targets",
+        "red_zone_carries", "inside_5_targets", "inside_5_carries",
+    )
+    rows = db.execute(
+        select(DataObservation).where(
+            DataObservation.sport == "nfl",
+            DataObservation.entity_type == "player",
+            DataObservation.metric.in_(metrics),
+            DataObservation.event_key.is_not(None),
+            DataObservation.event_start_at.is_not(None),
+            DataObservation.event_start_at < now_utc,
+            DataObservation.observed_at < now_utc,
+            DataObservation.value_number.is_not(None),
+            DataObservation.context["stat_scope"].as_string() == "game",
+        ).order_by(
+            DataObservation.entity_id.asc(),
+            DataObservation.event_start_at.asc(),
+            DataObservation.observed_at.asc(),
+            DataObservation.id.asc(),
+        )
+    ).scalars().all()
+
+    by_player = {}
+    latest = {}
+    for row in rows:
+        player_id = str(row.entity_id)
+        event_key = str(row.event_key)
+        key = (player_id, event_key, row.metric)
+        if key not in latest or as_utc(row.observed_at) >= as_utc(latest[key].observed_at):
+            latest[key] = row
+    for (player_id, event_key, metric), row in latest.items():
+        value = float(row.value_number)
+        if not math.isfinite(value) or value < 0:
+            continue
+        game = by_player.setdefault(player_id, {}).setdefault(
+            event_key, {
+                "event_start_at": row.event_start_at,
+                "rushing_tds": None, "receiving_tds": None,
+                "red_zone_targets": 0.0, "red_zone_carries": 0.0,
+                "has_opportunity_record": False,
+            }
+        )
+        game[metric] = value
+        if metric.startswith("red_zone_") or metric.startswith("inside_5_"):
+            game["has_opportunity_record"] = True
+        if as_utc(row.event_start_at) < as_utc(game["event_start_at"]):
+            game["event_start_at"] = row.event_start_at
+
+    high_usage = []
+    low_usage = []
+    prediction_rows = 0
+    players_evaluated = 0
+    for player_id, games_by_event in by_player.items():
+        games = sorted(
+            games_by_event.values(),
+            key=lambda game: as_utc(game["event_start_at"]),
+        )
+        evaluated_player = False
+        for index in range(prior_games, len(games)):
+            target = games[index]
+            if target["rushing_tds"] is None and target["receiving_tds"] is None:
+                continue
+            history = [
+                game for game in games[:index]
+                if game["has_opportunity_record"]
+            ][-prior_games:]
+            if len(history) < prior_games:
+                continue
+            prior_red_zone_per_game = sum(
+                game["red_zone_targets"] + game["red_zone_carries"]
+                for game in history
+            ) / prior_games
+            target_scored = int(
+                (target["rushing_tds"] or 0) + (target["receiving_tds"] or 0) > 0
+            )
+            record = {
+                "player_id": player_id,
+                "target_game_at": as_utc(target["event_start_at"]).isoformat(),
+                "prior_red_zone_opportunities_per_game": round(prior_red_zone_per_game, 3),
+                "target_game_scored": target_scored,
+            }
+            prediction_rows += 1
+            evaluated_player = True
+            (high_usage if prior_red_zone_per_game >= opportunity_threshold else low_usage).append(record)
+        if evaluated_player:
+            players_evaluated += 1
+
+    def summarize(bucket):
+        count = len(bucket)
+        return {
+            "samples": count,
+            "games_with_td": sum(row["target_game_scored"] for row in bucket),
+            "next_game_td_rate_pct": round(
+                sum(row["target_game_scored"] for row in bucket) / count * 100, 1
+            ) if count else None,
+            "average_prior_red_zone_opportunities_per_game": round(
+                sum(row["prior_red_zone_opportunities_per_game"] for row in bucket) / count, 3
+            ) if count else None,
+        }
+
+    high_summary = summarize(high_usage)
+    low_summary = summarize(low_usage)
+    difference = None
+    if high_summary["next_game_td_rate_pct"] is not None and low_summary["next_game_td_rate_pct"] is not None:
+        difference = round(
+            high_summary["next_game_td_rate_pct"] - low_summary["next_game_td_rate_pct"], 1
+        )
+    return {
+        "sport": "nfl",
+        "method": "walk_forward_prior_game_opportunity_buckets",
+        "prior_games": prior_games,
+        "opportunity_threshold_per_game": opportunity_threshold,
+        "players_evaluated": players_evaluated,
+        "prediction_rows": prediction_rows,
+        "high_prior_usage": high_summary,
+        "low_prior_usage": low_summary,
+        "high_minus_low_td_rate_percentage_points": difference,
+        "model_status": "historical_signal_diagnostic_only",
+        "warning": "This is a descriptive walk-forward association, not a calibrated touchdown probability or betting backtest. Only games with observed play-by-play opportunity records enter the prior window; coverage and player-role changes can bias the sample. No odds, vig, ROI, confidence intervals, or causal effect are modeled.",
+    }
+
+
 @app.get("/api/analysis/nfl-touchdown-research")
 def get_nfl_touchdown_research(
     limit: int = Query(default=100, ge=1, le=200),
