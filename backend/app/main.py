@@ -1846,6 +1846,16 @@ def get_nfl_player_projections(
             round(efficiency_stddev / efficiency_mean * 100, 1)
             if efficiency_mean > 0 else None
         )
+        recent_productions = [production for _, production, _ in recent_pairs]
+        recent_production_per_game = sum(recent_productions) / len(recent_productions)
+        production_mean = sum(production for _, production, _ in pairs) / len(pairs)
+        production_stddev = (
+            sum((production - production_mean) ** 2 for _, production, _ in pairs) / len(pairs)
+        ) ** 0.5
+        production_cv_pct = (
+            round(production_stddev / production_mean * 100, 1)
+            if production_mean > 0 else None
+        )
         # Preserve each pair's true age while avoiding a repeated
         # linear scan through the production history for every observation.
         production_age_by_event = {
@@ -1871,9 +1881,12 @@ def get_nfl_player_projections(
             "estimated_value": round(estimate, 2),
             "recency_weighted_efficiency_per_opportunity": round(efficiency, 4),
             "recent_opportunities_per_game": round(recent_usage, 2),
+            "recent_production_per_game": round(recent_production_per_game, 2),
             "usage_change_pct_vs_previous_five": usage_change_pct,
             "efficiency_stddev_per_opportunity": round(efficiency_stddev, 4),
             "efficiency_cv_pct": efficiency_cv_pct,
+            "production_stddev_per_game": round(production_stddev, 2),
+            "production_cv_pct": production_cv_pct,
             "production_games": len(production_rows),
             "paired_games": len(pairs),
             "recent_paired_games": len(recent_pairs),
