@@ -5066,6 +5066,52 @@ def test_nfl_prop_baseline_estimate_is_available_without_a_sportsbook_line():
     assert estimate["line_gap"] is None
 
 
+def test_nfl_red_zone_td_signal_backtest_uses_only_prior_games_and_reports_usage_buckets():
+    from app.models import DataObservation
+
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    with TestingSessionLocal() as db:
+        for index in range(12):
+            kickoff = base - timedelta(days=7 * (11 - index))
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "signal-wr", "entity_name": "Signal Receiver",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:signal-game-{index}",
+                "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "position": "WR"},
+            }
+            # Early games have low usage; later games have high usage.
+            red_zone_usage = 0 if index < 5 else 2
+            db.add(DataObservation(
+                **common, metric="red_zone_targets", value_number=red_zone_usage,
+                source_record_id=f"signal-rz-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="red_zone_carries", value_number=0,
+                source_record_id=f"signal-carries-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="receiving_tds", value_number=1 if index >= 10 else 0,
+                source_record_id=f"signal-td-{index}",
+            ))
+        db.commit()
+
+    response = client.get("/api/backtest/nfl-red-zone-td-signal")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["method"] == "walk_forward_prior_game_opportunity_buckets"
+    assert payload["players_evaluated"] == 1
+    assert payload["prediction_rows"] == 7
+    assert payload["low_prior_usage"]["samples"] == 5
+    assert payload["low_prior_usage"]["next_game_td_rate_pct"] == 0.0
+    assert payload["high_prior_usage"]["samples"] == 2
+    assert payload["high_prior_usage"]["next_game_td_rate_pct"] == 100.0
+    assert payload["high_minus_low_td_rate_percentage_points"] == 100.0
+    assert "not a calibrated touchdown probability" in payload["warning"]
+
+
 def test_nfl_touchdown_research_aggregates_rushing_and_receiving_and_excludes_future_games():
     from app.models import DataObservation
 
