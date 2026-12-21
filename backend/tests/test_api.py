@@ -1668,7 +1668,7 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
     rows = data_sources.normalize_nfl_rows("play_by_play", [
         {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 18,
-         "goal_to_go": 0, "pass_attempt": 1, "receiver_player_id": "WR1",
+         "goal_to_go": 0, "pass_attempt": "TRUE", "receiver_player_id": "WR1",
          "receiver_player_name": "Wide Receiver"},
         {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 4,
@@ -1676,7 +1676,7 @@ def test_nfl_play_by_play_normalizes_red_zone_and_goal_line_opportunities():
          "receiver_player_name": "Wide Receiver"},
         {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 2,
-         "goal_to_go": 1, "rush_attempt": 1, "rusher_player_id": "RB1",
+         "goal_to_go": 1, "rush_attempt": "yes", "rusher_player_id": "RB1",
          "rusher_player_name": "Running Back"},
         {"season": 2026, "week": 12, "game_id": "2026_12_GB_CHI",
          "posteam": "GB", "defteam": "CHI", "yardline_100": 30,
