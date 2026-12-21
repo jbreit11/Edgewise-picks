@@ -3520,6 +3520,85 @@ def test_nfl_player_stats_refresh_crosswalks_game_ids_to_espn_odds_ids(monkeypat
 
 
 
+def test_nfl_play_by_play_refresh_persists_red_zone_opportunities_with_game_context(monkeypatch):
+    from app.models import DataObservation
+    monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
+
+    def fake_nflverse(resource, season):
+        if resource == "play_by_play":
+            rows = [
+                {"season": "2026", "week": "16", "game_id": "2026_16_MIN_GB",
+                 "posteam": "MIN", "defteam": "GB", "yardline_100": "18",
+                 "goal_to_go": "0", "pass_attempt": "1", "receiver_player_id": "00-0036322",
+                 "receiver_player_name": "Justin Jefferson"},
+                {"season": "2026", "week": "16", "game_id": "2026_16_MIN_GB",
+                 "posteam": "MIN", "defteam": "GB", "yardline_100": "4",
+                 "goal_to_go": "1", "pass_attempt": "1", "receiver_player_id": "00-0036322",
+                 "receiver_player_name": "Justin Jefferson"},
+                {"season": "2026", "week": "16", "game_id": "2026_16_MIN_GB",
+                 "posteam": "MIN", "defteam": "GB", "yardline_100": "2",
+                 "goal_to_go": "1", "rush_attempt": "1", "rusher_player_id": "00-0034567",
+                 "rusher_player_name": "Aaron Jones"},
+            ]
+        else:
+            rows = [{
+                "game_id": "2026_16_MIN_GB", "gameday": "2026-12-19",
+                "away_team": "MIN", "home_team": "GB",
+            }]
+        return {
+            "provider": "nflverse", "source_url": "https://example.test/nfl",
+            "checked_at": "2026-12-20T04:00:00+00:00", "data": rows,
+        }
+
+    monkeypatch.setattr(main_module, "nflverse_data", fake_nflverse)
+    monkeypatch.setattr(main_module, "espn_league_scoreboard", lambda sport, league, date_value: {
+        "provider": "espn_public_data", "source_url": "https://example.test/espn/nfl",
+        "checked_at": "2026-12-20T04:00:00+00:00",
+        "data": {"events": [{
+            "id": "401777777",
+            "competitions": [{"competitors": [
+                {"homeAway": "away", "team": {"abbreviation": "MIN", "displayName": "Minnesota Vikings"}},
+                {"homeAway": "home", "team": {"abbreviation": "GB", "displayName": "Green Bay Packers"}},
+            ]}],
+        }]},
+    })
+    url = "/api/data/pro/nfl/play_by_play/refresh?season=2026"
+    headers = {"X-Import-Key": "test-secret"}
+    response = client.post(url, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["observations_inserted"] == 24
+
+    db = TestingSessionLocal()
+    target = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:football:NFL:401777777",
+        DataObservation.entity_id == "00-0036322",
+        DataObservation.metric == "red_zone_targets",
+    ).first()
+    inside_five = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:football:NFL:401777777",
+        DataObservation.entity_id == "00-0036322",
+        DataObservation.metric == "inside_5_targets",
+    ).first()
+    goal_line_carry = db.query(DataObservation).filter(
+        DataObservation.event_key == "espn:football:NFL:401777777",
+        DataObservation.entity_id == "00-0034567",
+        DataObservation.metric == "goal_to_go_carries",
+    ).first()
+    assert target is not None and target.value_number == 2
+    assert inside_five is not None and inside_five.value_number == 1
+    assert goal_line_carry is not None and goal_line_carry.value_number == 1
+    assert target.context["opponent_team_id"] == "GB"
+    assert target.context["home_away"] == "away"
+    assert target.context["stat_scope"] == "game"
+    assert target.event_start_at is not None
+    db.close()
+
+    repeated = client.post(url, headers=headers)
+    assert repeated.status_code == 200
+    assert repeated.json()["observations_inserted"] == 0
+    assert repeated.json()["observations_updated"] == 24
+
+
 def test_mlb_game_log_refresh_crosswalks_game_pks_to_espn_odds_ids(monkeypatch):
     from app.models import DataObservation
     monkeypatch.setenv("HISTORICAL_IMPORT_KEY", "test-secret")
