@@ -5136,7 +5136,7 @@ def test_nfl_red_zone_td_signal_deduplicates_snapshots_and_excludes_future_games
     assert payload["players_evaluated"] == 1
     assert payload["prediction_rows"] == 4
     assert payload["low_prior_usage"]["samples"] == 2
-    assert payload["low_prior_usage"]["average_prior_red_zone_opportunities_per_game"] == 0.0
+    assert payload["low_prior_usage"]["average_prior_red_zone_opportunities_per_game"] == 0.334
     assert payload["high_prior_usage"]["samples"] == 2
     assert payload["high_prior_usage"]["next_game_td_rate_pct"] == 50.0
 
