@@ -5066,6 +5066,80 @@ def test_nfl_prop_baseline_estimate_is_available_without_a_sportsbook_line():
     assert estimate["line_gap"] is None
 
 
+
+
+def test_nfl_red_zone_td_signal_deduplicates_snapshots_and_excludes_future_games():
+    from app.models import DataObservation
+
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    with TestingSessionLocal() as db:
+        for index in range(7):
+            kickoff = base - timedelta(days=7 * (6 - index))
+            common = {
+                "sport": "nfl", "league": "NFL", "entity_type": "player",
+                "entity_id": "signal-dedupe-wr", "entity_name": "Signal Dedupe Receiver",
+                "unit": "count", "source": "nflverse",
+                "event_key": f"nfl:signal-dedupe-game-{index}",
+                "event_start_at": kickoff,
+                "observed_at": kickoff + timedelta(hours=4),
+                "context": {"stat_scope": "game", "position": "WR"},
+            }
+            db.add(DataObservation(
+                **common, metric="red_zone_targets",
+                value_number=0 if index < 3 else 2,
+                source_record_id=f"signal-dedupe-rz-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="red_zone_carries", value_number=0,
+                source_record_id=f"signal-dedupe-carries-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="rushing_tds", value_number=0,
+                source_record_id=f"signal-dedupe-rush-td-{index}",
+            ))
+            db.add(DataObservation(
+                **common, metric="receiving_tds",
+                value_number=1 if index == 6 else 0,
+                source_record_id=f"signal-dedupe-rec-td-{index}",
+            ))
+
+        # A stale copy must not replace the corrected zero-opportunity value.
+        stale = DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="signal-dedupe-wr", entity_name="Signal Dedupe Receiver",
+            metric="red_zone_targets", value_number=9, unit="count",
+            source="nflverse", source_record_id="signal-dedupe-stale",
+            event_key="nfl:signal-dedupe-game-2",
+            event_start_at=base - timedelta(days=7 * 4),
+            observed_at=base - timedelta(days=7 * 4) + timedelta(hours=1),
+            context={"stat_scope": "game", "position": "WR"},
+        )
+        db.add(stale)
+        future_at = datetime.now(timezone.utc) + timedelta(days=7)
+        db.add(DataObservation(
+            sport="nfl", league="NFL", entity_type="player",
+            entity_id="signal-dedupe-wr", entity_name="Signal Dedupe Receiver",
+            metric="receiving_tds", value_number=1, unit="count",
+            source="nflverse", source_record_id="signal-dedupe-future",
+            event_key="nfl:signal-dedupe-future", event_start_at=future_at,
+            observed_at=datetime.now(timezone.utc),
+            context={"stat_scope": "game", "position": "WR"},
+        ))
+        db.commit()
+
+    response = client.get(
+        "/api/backtest/nfl-red-zone-td-signal",
+        params={"prior_games": 3, "opportunity_threshold": 1},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["players_evaluated"] == 1
+    assert payload["prediction_rows"] == 4
+    assert payload["low_prior_usage"]["samples"] == 2
+    assert payload["low_prior_usage"]["average_prior_red_zone_opportunities_per_game"] == 0.0
+    assert payload["high_prior_usage"]["samples"] == 2
+    assert payload["high_prior_usage"]["next_game_td_rate_pct"] == 50.0
+
 def test_nfl_red_zone_td_signal_backtest_uses_only_prior_games_and_reports_usage_buckets():
     from app.models import DataObservation
 
