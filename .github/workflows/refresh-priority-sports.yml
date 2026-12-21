@@ -243,9 +243,11 @@ jobs:
             exit 0
           fi
           SEASON=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; d=datetime.now(ZoneInfo('America/New_York')); print(d.year-1 if d.month <= 2 else d.year)")
-          for RESOURCE in injuries depth_charts player_stats snap_counts team_stats rosters; do
+          for RESOURCE in injuries depth_charts player_stats snap_counts team_stats rosters play_by_play; do
             echo "Refreshing NFL $RESOURCE for season $SEASON"
-            curl --fail --silent --show-error --retry 2 --max-time 60 \
+            REQUEST_TIMEOUT=60
+            if [ "$RESOURCE" = "play_by_play" ]; then REQUEST_TIMEOUT=300; fi
+            curl --fail --silent --show-error --retry 2 --max-time "$REQUEST_TIMEOUT" \
               --request POST --header "X-Import-Key: $HISTORICAL_IMPORT_KEY" \
               "$EDGEWISE_API_URL/api/data/pro/nfl/$RESOURCE/refresh?season=$SEASON"
           done
