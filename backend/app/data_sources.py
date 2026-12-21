@@ -794,6 +794,10 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                     "inside_5_targets": 0, "inside_5_carries": 0,
                     "goal_to_go_targets": 0, "goal_to_go_carries": 0,
                 })
+                # A player's first observed play may lack game_date even when
+                # later rows carry it. Backfill rather than freezing a null kickoff.
+                if record["event_start_at"] is None and event_start is not None:
+                    record["event_start_at"] = event_start
                 if red_metric:
                     record[red_metric] += 1
                 if five_metric:
