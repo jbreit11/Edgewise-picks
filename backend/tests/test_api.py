@@ -5527,6 +5527,34 @@ def test_elo_walk_forward_backtest_uses_chronological_holdout_only():
     assert "only earlier completed games" in result["note"]
 
 
+
+def test_elo_walk_forward_simultaneous_games_do_not_leak_results_into_predictions():
+    from types import SimpleNamespace
+
+    base = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    rows = []
+    for index in range(32):
+        start = base + timedelta(days=index if index < 30 else 30)
+        event = f"same-kickoff-{index}"
+        home, away = "A", "B"
+        home_score, away_score = ((3, 1) if index % 2 == 0 else (1, 2))
+        for metric, entity, number, value_text in [
+            ("game_status", event, None, "Final"),
+            ("home_score", home, home_score, None),
+            ("away_score", away, away_score, None),
+        ]:
+            rows.append(SimpleNamespace(
+                event_key=event, metric=metric, entity_id=entity, entity_name=entity,
+                value_number=number, value_text=value_text,
+                observed_at=start + timedelta(hours=3), event_start_at=start,
+            ))
+
+    result = main_module.evaluate_elo_walk_forward(rows, minimum_training_games=5, holdout_games=2)
+    assert result["status"] == "evaluated"
+    assert result["evaluated_games"] == 2
+    assert result["predictions"][0]["event_start_at"] == result["predictions"][1]["event_start_at"]
+    assert result["predictions"][0]["home_probability_percent"] == result["predictions"][1]["home_probability_percent"]
+
 def test_elo_walk_forward_backtest_refuses_too_small_history():
     from types import SimpleNamespace
     result = main_module.evaluate_elo_walk_forward([], minimum_training_games=5, holdout_games=10)
