@@ -5370,9 +5370,12 @@ def test_nfl_player_projection_leaderboard_uses_pass_attempts_for_passing_yards(
     assert player["opportunity_metric"] == "attempts"
     assert player["paired_games"] == 8
     assert player["recent_opportunities_per_game"] == pytest.approx(30.0)
+    assert player["recent_production_per_game"] == pytest.approx(250.0)
     assert player["usage_change_pct_vs_previous_five"] == pytest.approx(0.0)
     assert player["efficiency_stddev_per_opportunity"] > 0
     assert player["efficiency_cv_pct"] > 0
+    assert player["production_stddev_per_game"] > 0
+    assert player["production_cv_pct"] > 0
     assert player["estimated_value"] > 240
 
 
