@@ -744,6 +744,8 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             # Red-zone is the opponent's 20-yard line or closer; inside-five is <= 5.
             try:
                 yardline = float(row.get("yardline_100"))
+                if not math.isfinite(yardline) or not 0 <= yardline <= 100:
+                    yardline = None
             except (TypeError, ValueError):
                 yardline = None
             goal_to_go = str(row.get("goal_to_go") or "").strip().casefold() in {"1", "1.0", "true", "yes"}
