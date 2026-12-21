@@ -753,8 +753,9 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             event_key = f"nfl:{game_key}"
             coverage = play_by_play_games.setdefault(game_key, {
                 "event_start_at": None, "season": season, "week": week,
-                "rows_seen": 0, "home_team": row.get("home_team"),
-                "away_team": row.get("away_team"),
+                "rows_seen": 0, "rows_with_game_date": 0,
+                "rows_missing_game_date": 0, "game_dates_seen": set(),
+                "home_team": row.get("home_team"), "away_team": row.get("away_team"),
             })
             coverage["rows_seen"] += 1
             # nflverse PBP includes game_date. Preserve it on player/game
@@ -768,6 +769,10 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
                 event_start = None
             if event_start is not None:
                 coverage["event_start_at"] = event_start
+                coverage["rows_with_game_date"] += 1
+                coverage["game_dates_seen"].add(event_start.date().isoformat())
+            else:
+                coverage["rows_missing_game_date"] += 1
             opportunities = []
             if str(row.get("pass_attempt") or "").strip().casefold() in {"1", "1.0", "true", "yes"}:
                 receiver_id = str(row.get("receiver_player_id") or "").strip()
@@ -927,7 +932,10 @@ def normalize_nfl_rows(resource: str, rows: list[dict], observed_at: str | None 
             "context": {"season": coverage["season"], "week": coverage["week"],
                 "game_id": game_id, "stat_scope": "game",
                 "source_rows_seen": coverage["rows_seen"],
-                "coverage_semantics": "PBP rows received; not a player participation list."},
+                "rows_with_game_date": coverage["rows_with_game_date"],
+                "rows_missing_game_date": coverage["rows_missing_game_date"],
+                "game_dates_seen": sorted(coverage["game_dates_seen"]),
+                "coverage_semantics": "PBP rows received; date counters describe row metadata quality, not complete game coverage or a player participation list."},
         })
     for record in play_opportunity_counts.values():
         event_key = f"nfl:{record['game_id']}"
