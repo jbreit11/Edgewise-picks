@@ -3596,7 +3596,7 @@ def test_nfl_play_by_play_refresh_persists_red_zone_opportunities_with_game_cont
     repeated = client.post(url, headers=headers)
     assert repeated.status_code == 200
     assert repeated.json()["observations_inserted"] == 0
-    assert repeated.json()["observations_updated"] == 24
+    assert repeated.json()["observations_already_present"] == 24
 
 
 def test_mlb_game_log_refresh_crosswalks_game_pks_to_espn_odds_ids(monkeypatch):
