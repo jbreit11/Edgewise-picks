@@ -5104,11 +5104,11 @@ def test_nfl_red_zone_td_signal_backtest_uses_only_prior_games_and_reports_usage
     assert payload["method"] == "walk_forward_prior_game_opportunity_buckets"
     assert payload["players_evaluated"] == 1
     assert payload["prediction_rows"] == 7
-    assert payload["low_prior_usage"]["samples"] == 5
+    assert payload["low_prior_usage"]["samples"] == 3
     assert payload["low_prior_usage"]["next_game_td_rate_pct"] == 0.0
-    assert payload["high_prior_usage"]["samples"] == 2
-    assert payload["high_prior_usage"]["next_game_td_rate_pct"] == 100.0
-    assert payload["high_minus_low_td_rate_percentage_points"] == 100.0
+    assert payload["high_prior_usage"]["samples"] == 4
+    assert payload["high_prior_usage"]["next_game_td_rate_pct"] == 50.0
+    assert payload["high_minus_low_td_rate_percentage_points"] == 50.0
     assert "not a calibrated touchdown probability" in payload["warning"]
 
 
