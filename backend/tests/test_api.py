@@ -5498,7 +5498,7 @@ def test_elo_walk_forward_backtest_uses_chronological_holdout_only():
     for index in range(40):
         start = base + timedelta(days=index)
         home, away = ("A", "B") if index % 2 == 0 else ("B", "A")
-        home_score, away_score = (3, 1) if index % 3 else (1, 2)
+        home_score, away_score = (1, 1) if index == 30 else ((3, 1) if index % 3 else (1, 2))
         event = f"walk-{index}"
         for metric, entity, number, value_text in [
             ("game_status", event, None, "Final"),
@@ -5516,6 +5516,12 @@ def test_elo_walk_forward_backtest_uses_chronological_holdout_only():
     assert result["evaluated_games"] == 10
     assert result["brier_score"] >= 0
     assert result["coin_flip_baseline_brier_score"] >= 0
+    assert result["decisive_games"] == 9
+    assert result["tie_games"] == 1
+    assert result["directional_accuracy_percent"] <= 100
+    assert 0 <= result["expected_calibration_error"] <= 1
+    assert result["calibration_bins"]
+    assert sum(bucket["games"] for bucket in result["calibration_bins"]) == 10
     assert result["eligible_for_pick_ranking"] if "eligible_for_pick_ranking" in result else True
     assert result["predictions"][0]["event_start_at"] == (base + timedelta(days=30)).isoformat()
     assert "only earlier completed games" in result["note"]
