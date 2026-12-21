@@ -324,40 +324,61 @@ def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, hol
 
     training, holdout = games[:-holdout_games], games[-holdout_games:]
     ratings, games_played = {}, {}
-    def update(home, away):
-        home_id, away_id = home.entity_id, away.entity_id
-        home_rating, away_rating = ratings.get(home_id, 1500.0), ratings.get(away_id, 1500.0)
-        expected = 1 / (1 + 10 ** ((away_rating - home_rating) / 400))
-        home_score, away_score = home.value_number, away.value_number
-        actual = 1.0 if home_score > away_score else 0.0 if home_score < away_score else 0.5
-        margin = abs(home_score - away_score)
-        multiplier = 1.0 if margin == 0 else (2.2 / (abs(home_rating - away_rating) * 0.001 + 2.2)) * math.log(margin + 1)
-        adjustment = 20.0 * multiplier * (actual - expected)
-        ratings[home_id], ratings[away_id] = home_rating + adjustment, away_rating - adjustment
-        games_played[home_id] = games_played.get(home_id, 0) + 1
-        games_played[away_id] = games_played.get(away_id, 0) + 1
+    def update_batch(batch):
+        # All games sharing a kickoff timestamp must use the same pregame ratings.
+        # Apply their rating changes together so one simultaneous result cannot leak
+        # into another game's training state or holdout prediction.
+        rating_deltas = {}
+        game_counts = {}
+        for _, _, home, away in batch:
+            home_id, away_id = home.entity_id, away.entity_id
+            home_rating = ratings.get(home_id, 1500.0)
+            away_rating = ratings.get(away_id, 1500.0)
+            expected = 1 / (1 + 10 ** ((away_rating - home_rating) / 400))
+            actual = 1.0 if home.value_number > away.value_number else 0.0 if home.value_number < away.value_number else 0.5
+            margin = abs(home.value_number - away.value_number)
+            multiplier = 1.0 if margin == 0 else (2.2 / (abs(home_rating - away_rating) * 0.001 + 2.2)) * math.log(margin + 1)
+            adjustment = 20.0 * multiplier * (actual - expected)
+            rating_deltas[home_id] = rating_deltas.get(home_id, 0.0) + adjustment
+            rating_deltas[away_id] = rating_deltas.get(away_id, 0.0) - adjustment
+            game_counts[home_id] = game_counts.get(home_id, 0) + 1
+            game_counts[away_id] = game_counts.get(away_id, 0) + 1
+        for team_id, delta in rating_deltas.items():
+            ratings[team_id] = ratings.get(team_id, 1500.0) + delta
+            games_played[team_id] = games_played.get(team_id, 0) + game_counts[team_id]
 
-    for _, _, home, away in training:
-        update(home, away)
+    def batches(games):
+        batch = []
+        batch_start = None
+        for game in games:
+            if batch and game[0] != batch_start:
+                yield batch
+                batch = []
+            batch_start = game[0]
+            batch.append(game)
+        if batch:
+            yield batch
+
+    for batch in batches(training):
+        update_batch(batch)
 
     predictions = []
     skipped = 0
-    for start, event_key, home, away in holdout:
-        home_id, away_id = home.entity_id, away.entity_id
-        if min(games_played.get(home_id, 0), games_played.get(away_id, 0)) < minimum_training_games:
-            skipped += 1
-            update(home, away)
-            continue
-        home_rating, away_rating = ratings.get(home_id, 1500.0), ratings.get(away_id, 1500.0)
-        probability = 1 / (1 + 10 ** ((away_rating - (home_rating + 55.0)) / 400))
-        actual = 1.0 if home.value_number > away.value_number else 0.0 if home.value_number < away.value_number else 0.5
-        clipped = min(max(probability, 1e-12), 1 - 1e-12)
-        predictions.append({
-            "event_key": event_key, "event_start_at": start.isoformat(),
-            "home_probability_percent": round(probability * 100, 2),
-            "actual_home_result": actual,
-        })
-        update(home, away)
+    for batch in batches(holdout):
+        for start, event_key, home, away in batch:
+            home_id, away_id = home.entity_id, away.entity_id
+            if min(games_played.get(home_id, 0), games_played.get(away_id, 0)) < minimum_training_games:
+                skipped += 1
+                continue
+            home_rating, away_rating = ratings.get(home_id, 1500.0), ratings.get(away_id, 1500.0)
+            probability = 1 / (1 + 10 ** ((away_rating - (home_rating + 55.0)) / 400))
+            actual = 1.0 if home.value_number > away.value_number else 0.0 if home.value_number < away.value_number else 0.5
+            predictions.append({
+                "event_key": event_key, "event_start_at": start.isoformat(),
+                "home_probability_percent": round(probability * 100, 2),
+                "actual_home_result": actual,
+            })
+        update_batch(batch)
 
     count = len(predictions)
     if not count:
