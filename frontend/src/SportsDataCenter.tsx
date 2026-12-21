@@ -23,6 +23,7 @@ type NflSlate = { sport: string; date: string | null; provider: string | null; c
 type NflPlayerProjection = { rank: number; player_id: string; player_name: string; position: string | null; metric: string; opportunity_metric: string; estimated_value: number; recency_weighted_efficiency_per_opportunity: number; recent_opportunities_per_game: number; usage_change_pct_vs_previous_five: number | null; efficiency_stddev_per_opportunity: number; efficiency_cv_pct: number | null; production_games: number; paired_games: number; recent_paired_games: number; latest_game_at: string; method: string };
 type NflTouchdownPlayer = { rank: number; position_rank: number; total_rushing_tds: number; total_receiving_tds: number; player_id: string; player_name: string; position: string | null; games_sampled: number; total_rushing_receiving_tds: number; td_per_game: number; recency_weighted_td_per_game: number; games_with_td: number; historical_td_scoring_rate_pct: number; last_five_tds: number; last_five_games_with_td: number; last_five_scoring_rate_pct: number; last_ten_games_with_td: number; last_ten_scoring_rate_pct: number; opportunity_games_sampled: number; season_red_zone_targets: number; season_red_zone_carries: number; season_inside_5_targets: number; season_inside_5_carries: number; last_five_red_zone_targets: number; last_five_red_zone_carries: number; last_five_inside_5_targets: number; last_five_inside_5_carries: number; latest_game_at: string };
 type NflTouchdownBoard = { generated_at: string; players_ranked: number; position_counts: Record<string, number>; eligible_players_before_limit: number; excluded_insufficient_games: number; minimum_games: number; players: NflTouchdownPlayer[]; warning: string };
+type NflRedZoneTdSignal = { prior_games: number; opportunity_threshold_per_game: number; players_evaluated: number; prediction_rows: number; high_prior_usage: { samples: number; games_with_td: number; next_game_td_rate_pct: number | null; average_prior_red_zone_opportunities_per_game: number | null }; low_prior_usage: { samples: number; games_with_td: number; next_game_td_rate_pct: number | null; average_prior_red_zone_opportunities_per_game: number | null }; high_minus_low_td_rate_percentage_points: number | null; warning: string; model_status: string };
 type NflProjectionBoard = { metric: string; generated_at: string; players_ranked: number; eligible_players_before_limit: number; excluded_insufficient_production: number; excluded_insufficient_usage: number; minimum_production_games: number; minimum_paired_usage_games: number; recent_usage_window: number; players: NflPlayerProjection[]; model_status: string; warning: string };
 type PlayerReadinessCoverage = { sport: string; league: string; metric: string; source: string; observation_count: number; player_count: number; event_count: number; game_level_observation_count: number; game_level_player_count: number; game_level_event_count: number; latest_game_at: string | null; latest_observed_at: string | null };
 type PlayerReadiness = { generated_at: string; sports_with_numeric_player_data: { sport: string; leagues_with_player_data: number; distinct_metrics: string[]; observation_rows: number; coverage_groups: number }[]; coverage: PlayerReadinessCoverage[]; sports_not_yet_observed: string[]; model_readiness_note: string };
@@ -251,6 +252,9 @@ export default function SportsDataCenter() {
   const [nflTouchdownBoard, setNflTouchdownBoard] = useState<NflTouchdownBoard | null>(null);
   const [nflTouchdownLoading, setNflTouchdownLoading] = useState(false);
   const [nflTouchdownError, setNflTouchdownError] = useState('');
+  const [nflRedZoneSignal, setNflRedZoneSignal] = useState<NflRedZoneTdSignal | null>(null);
+  const [nflRedZoneSignalLoading, setNflRedZoneSignalLoading] = useState(false);
+  const [nflRedZoneSignalError, setNflRedZoneSignalError] = useState('');
   const [playerReadiness, setPlayerReadiness] = useState<PlayerReadiness | null>(null);
   const [playerReadinessLoading, setPlayerReadinessLoading] = useState(false);
   const [playerReadinessError, setPlayerReadinessError] = useState('');
@@ -393,6 +397,18 @@ export default function SportsDataCenter() {
     finally { setNflTouchdownLoading(false); }
   }
 
+
+  async function loadNflRedZoneTdSignal() {
+    if (!API_BASE) { setNflRedZoneSignalError('Backend hosting is required for this check.'); return; }
+    setNflRedZoneSignalLoading(true); setNflRedZoneSignalError('');
+    try {
+      const response = await fetch(API_BASE + '/api/backtest/nfl-red-zone-td-signal?prior_games=5&opportunity_threshold=1');
+      if (!response.ok) throw new Error('NFL red-zone validation failed (' + response.status + ').');
+      setNflRedZoneSignal(await response.json());
+    } catch (err) { setNflRedZoneSignalError(err instanceof Error ? err.message : 'Could not load red-zone validation.'); }
+    finally { setNflRedZoneSignalLoading(false); }
+  }
+
   async function loadScoreboard() {
     if (!API_BASE) { setError('The sports-data backend has not been connected yet. It needs hosting and its address added to the app.'); return; }
     setLoading(true); setError(''); setMessage(''); setQuotes({});
@@ -524,6 +540,22 @@ export default function SportsDataCenter() {
           </section>;
         })}
         <p className="muted smallnote">{nflTouchdownBoard.warning}</p>
+      </>}
+    </div>
+
+    <div className="panel nfl-red-zone-signal-panel">
+      <div className="panelhead"><div><h3>NFL red-zone TD signal check</h3><p className="muted smallnote">Walk-forward comparison of prior five games of red-zone usage against the next game TD result.</p></div>
+        <button type="button" onClick={loadNflRedZoneTdSignal} disabled={nflRedZoneSignalLoading}>{nflRedZoneSignalLoading ? 'Running check…' : 'Run red-zone check'}</button>
+      </div>
+      {nflRedZoneSignalError && <p className="error">{nflRedZoneSignalError}</p>}
+      {nflRedZoneSignal && <>
+        <p className="muted smallnote">{nflRedZoneSignal.players_evaluated} players · {nflRedZoneSignal.prediction_rows} next-game observations · threshold {nflRedZoneSignal.opportunity_threshold_per_game.toFixed(1)} prior opportunities/game</p>
+        <div className="tablewrap"><table><thead><tr><th>Prior usage group</th><th>Next-game TD rate</th><th>Games with TD</th><th>Samples</th><th>Avg. prior opportunities/game</th></tr></thead><tbody>
+          <tr><td>Higher usage</td><td>{nflRedZoneSignal.high_prior_usage.next_game_td_rate_pct === null ? '—' : nflRedZoneSignal.high_prior_usage.next_game_td_rate_pct.toFixed(1) + '%'}</td><td>{nflRedZoneSignal.high_prior_usage.games_with_td}</td><td>{nflRedZoneSignal.high_prior_usage.samples}</td><td>{nflRedZoneSignal.high_prior_usage.average_prior_red_zone_opportunities_per_game === null ? '—' : nflRedZoneSignal.high_prior_usage.average_prior_red_zone_opportunities_per_game.toFixed(2)}</td></tr>
+          <tr><td>Lower usage</td><td>{nflRedZoneSignal.low_prior_usage.next_game_td_rate_pct === null ? '—' : nflRedZoneSignal.low_prior_usage.next_game_td_rate_pct.toFixed(1) + '%'}</td><td>{nflRedZoneSignal.low_prior_usage.games_with_td}</td><td>{nflRedZoneSignal.low_prior_usage.samples}</td><td>{nflRedZoneSignal.low_prior_usage.average_prior_red_zone_opportunities_per_game === null ? '—' : nflRedZoneSignal.low_prior_usage.average_prior_red_zone_opportunities_per_game.toFixed(2)}</td></tr>
+        </tbody></table></div>
+        <p className="muted smallnote">Higher-minus-lower TD-rate difference: {nflRedZoneSignal.high_minus_low_td_rate_percentage_points === null ? 'not available' : (nflRedZoneSignal.high_minus_low_td_rate_percentage_points > 0 ? '+' : '') + nflRedZoneSignal.high_minus_low_td_rate_percentage_points.toFixed(1) + ' percentage points'}.</p>
+        <p className="muted smallnote">{nflRedZoneSignal.warning}</p>
       </>}
     </div>
     <div className="panel odds-health-panel">
