@@ -3539,7 +3539,7 @@ def test_nfl_play_by_play_refresh_persists_red_zone_opportunities_with_game_cont
         if resource == "play_by_play":
             rows = [
                 {"season": "2026", "week": "16", "game_id": "2026_16_MIN_GB",
-                 "posteam": "MIN", "defteam": "GB", "yardline_100": "18",
+                 "game_date": None, "posteam": "MIN", "defteam": "GB", "yardline_100": "18",
                  "goal_to_go": "0", "pass_attempt": "1", "receiver_player_id": "00-0036322",
                  "receiver_player_name": "Justin Jefferson"},
                 {"season": "2026", "week": "16", "game_id": "2026_16_MIN_GB",
@@ -3577,7 +3577,7 @@ def test_nfl_play_by_play_refresh_persists_red_zone_opportunities_with_game_cont
     headers = {"X-Import-Key": "test-secret"}
     response = client.post(url, headers=headers)
     assert response.status_code == 200
-    assert response.json()["observations_inserted"] == 24
+    assert response.json()["observations_inserted"] == 26
 
     db = TestingSessionLocal()
     target = db.query(DataObservation).filter(
@@ -3607,7 +3607,7 @@ def test_nfl_play_by_play_refresh_persists_red_zone_opportunities_with_game_cont
     repeated = client.post(url, headers=headers)
     assert repeated.status_code == 200
     assert repeated.json()["observations_inserted"] == 0
-    assert repeated.json()["observations_already_present"] == 24
+    assert repeated.json()["observations_already_present"] == 26
 
 
 def test_mlb_game_log_refresh_crosswalks_game_pks_to_espn_odds_ids(monkeypatch):
