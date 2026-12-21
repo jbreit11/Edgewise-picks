@@ -5013,6 +5013,18 @@ def test_nfl_touchdown_research_aggregates_rushing_and_receiving_and_excludes_fu
                 value_number=1 if index == 0 else 0,
                 source_record_id=f"td-wr-rush-{index}",
             ))
+            for metric, value in (
+                ("red_zone_targets", 1 if index < 5 else 0),
+                ("red_zone_carries", 0),
+                ("inside_5_targets", 1 if index == 0 else 0),
+                ("inside_5_carries", 0),
+                ("goal_to_go_targets", 1 if index == 0 else 0),
+                ("goal_to_go_carries", 0),
+            ):
+                db.add(DataObservation(
+                    **common, metric=metric, value_number=value,
+                    source_record_id=f"td-wr-{metric}-{index}",
+                ))
         future = dict(
             sport="nfl", league="NFL", entity_type="player", entity_id="td-wr",
             entity_name="Touchdown Receiver", metric="receiving_tds", value_number=9,
@@ -5043,6 +5055,11 @@ def test_nfl_touchdown_research_aggregates_rushing_and_receiving_and_excludes_fu
     assert player["last_five_scoring_rate_pct"] == 60.0
     assert player["last_ten_games_with_td"] == 3
     assert player["last_ten_scoring_rate_pct"] == 37.5
+    assert player["opportunity_games_sampled"] == 8
+    assert player["season_red_zone_targets"] == 5
+    assert player["last_five_red_zone_targets"] == 5
+    assert player["season_inside_5_targets"] == 1
+    assert player["last_ten_goal_to_go_targets"] == 1
     assert "not an anytime-touchdown probability" in payload["warning"]
 
 
