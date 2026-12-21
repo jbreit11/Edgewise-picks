@@ -283,6 +283,113 @@ def calculate_elo_ratings(observations, k_factor: float = 20.0, starting_rating:
         "warning": "Exploratory Elo only. Ratings are not calibrated betting probabilities, and incomplete or biased game history can materially distort them.",
     }
 
+
+def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, holdout_games: int = 100) -> dict:
+    """Evaluate two-way Elo predictions chronologically; each test prediction uses prior games only."""
+    latest = {}
+    for row in observations:
+        metric = row.metric.strip().lower()
+        if not row.event_key or metric not in {"game_status", "home_score", "away_score"}:
+            continue
+        key = (row.event_key, metric)
+        if key not in latest or as_utc(row.observed_at) > as_utc(latest[key].observed_at):
+            latest[key] = row
+
+    grouped = {}
+    for (event_key, metric), row in latest.items():
+        grouped.setdefault(event_key, {})[metric] = row
+
+    games = []
+    final_states = {"final", "off", "completed", "complete", "game over", "finished"}
+    for event_key, parts in grouped.items():
+        status, home, away = parts.get("game_status"), parts.get("home_score"), parts.get("away_score")
+        if not status or not home or not away:
+            continue
+        state = (status.value_text or "").strip().lower()
+        if state not in final_states and not any(state.startswith(prefix) for prefix in ("final", "game over")):
+            continue
+        if home.value_number is None or away.value_number is None or home.entity_id == away.entity_id:
+            continue
+        start = as_utc(home.event_start_at or away.event_start_at or status.observed_at)
+        games.append((start, event_key, home, away))
+    games.sort(key=lambda item: (item[0], item[1]))
+
+    if len(games) <= holdout_games:
+        return {
+            "games_available": len(games), "training_games": 0, "holdout_games_requested": holdout_games,
+            "evaluated_games": 0, "skipped_insufficient_history": len(games),
+            "status": "insufficient_history",
+            "note": "A chronological training period and a separate holdout period are both required.",
+        }
+
+    training, holdout = games[:-holdout_games], games[-holdout_games:]
+    ratings, games_played = {}, {}
+    def update(home, away):
+        home_id, away_id = home.entity_id, away.entity_id
+        home_rating, away_rating = ratings.get(home_id, 1500.0), ratings.get(away_id, 1500.0)
+        expected = 1 / (1 + 10 ** ((away_rating - home_rating) / 400))
+        home_score, away_score = home.value_number, away.value_number
+        actual = 1.0 if home_score > away_score else 0.0 if home_score < away_score else 0.5
+        margin = abs(home_score - away_score)
+        multiplier = 1.0 if margin == 0 else (2.2 / (abs(home_rating - away_rating) * 0.001 + 2.2)) * math.log(margin + 1)
+        adjustment = 20.0 * multiplier * (actual - expected)
+        ratings[home_id], ratings[away_id] = home_rating + adjustment, away_rating - adjustment
+        games_played[home_id] = games_played.get(home_id, 0) + 1
+        games_played[away_id] = games_played.get(away_id, 0) + 1
+
+    for _, _, home, away in training:
+        update(home, away)
+
+    predictions = []
+    skipped = 0
+    for start, event_key, home, away in holdout:
+        home_id, away_id = home.entity_id, away.entity_id
+        if min(games_played.get(home_id, 0), games_played.get(away_id, 0)) < minimum_training_games:
+            skipped += 1
+            update(home, away)
+            continue
+        home_rating, away_rating = ratings.get(home_id, 1500.0), ratings.get(away_id, 1500.0)
+        probability = 1 / (1 + 10 ** ((away_rating - (home_rating + 55.0)) / 400))
+        actual = 1.0 if home.value_number > away.value_number else 0.0 if home.value_number < away.value_number else 0.5
+        clipped = min(max(probability, 1e-12), 1 - 1e-12)
+        predictions.append({
+            "event_key": event_key, "event_start_at": start.isoformat(),
+            "home_probability_percent": round(probability * 100, 2),
+            "actual_home_result": actual,
+        })
+        update(home, away)
+
+    count = len(predictions)
+    if not count:
+        return {
+            "games_available": len(games), "training_games": len(training),
+            "holdout_games_requested": holdout_games, "evaluated_games": 0,
+            "skipped_insufficient_history": skipped, "status": "insufficient_team_history",
+            "note": "No holdout games met the minimum prior-game requirement for both teams.",
+        }
+    brier = sum((item["home_probability_percent"] / 100 - item["actual_home_result"]) ** 2 for item in predictions) / count
+    baseline_brier = sum((0.5 - item["actual_home_result"]) ** 2 for item in predictions) / count
+    log_loss = -sum(
+        item["actual_home_result"] * math.log(min(max(item["home_probability_percent"] / 100, 1e-12), 1 - 1e-12))
+        + (1 - item["actual_home_result"]) * math.log(1 - min(max(item["home_probability_percent"] / 100, 1e-12), 1 - 1e-12))
+        for item in predictions
+    ) / count
+    accuracy = sum(
+        (item["home_probability_percent"] >= 50 and item["actual_home_result"] == 1)
+        or (item["home_probability_percent"] < 50 and item["actual_home_result"] == 0)
+        for item in predictions
+    ) / count
+    return {
+        "games_available": len(games), "training_games": len(training),
+        "holdout_games_requested": holdout_games, "evaluated_games": count,
+        "skipped_insufficient_history": skipped,
+        "brier_score": round(brier, 5), "coin_flip_baseline_brier_score": round(baseline_brier, 5),
+        "brier_improvement_vs_baseline_percent": round((baseline_brier - brier) / baseline_brier * 100, 2) if baseline_brier else 0.0,
+        "log_loss": round(log_loss, 5), "directional_accuracy_percent": round(accuracy * 100, 2),
+        "status": "evaluated", "predictions": predictions,
+        "note": "Chronological walk-forward holdout: each prediction uses only earlier completed games. This is an exploratory two-way Elo test, not proof of profitability or calibrated betting value; ties are scored as half a home win.",
+    }
+
 def wilson_interval_percent(wins: int, losses: int) -> tuple[float, float]:
     """95% Wilson score interval for win rate; pushes are excluded."""
     n = wins + losses
@@ -385,6 +492,32 @@ def get_team_ratings(
                    "source_observations": len(observations)})
     return result
 
+
+
+@app.get("/api/analysis/elo-backtest")
+def get_elo_walk_forward_backtest(
+    sport: str = Query(pattern="^(nfl|ncaab|nhl|football|basketball|hockey|baseball|soccer)$"),
+    league: str | None = Query(default=None, min_length=1, max_length=100),
+    minimum_training_games: int = Query(default=5, ge=1, le=30),
+    holdout_games: int = Query(default=100, ge=10, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Chronologically test two-way Elo predictions on the latest completed games."""
+    query = select(DataObservation).where(
+        DataObservation.sport == sport,
+        DataObservation.metric.in_(["game_status", "home_score", "away_score"]),
+    )
+    if league:
+        query = query.where(DataObservation.league == league)
+    observations = db.execute(query.order_by(DataObservation.observed_at.asc()).limit(100000)).scalars().all()
+    result = evaluate_elo_walk_forward(observations, minimum_training_games, holdout_games)
+    result.update({
+        "sport": sport, "league": league,
+        "minimum_training_games_per_team": minimum_training_games,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "eligible_for_pick_ranking": False,
+    })
+    return result
 
 
 @app.get("/api/analysis/matchup")
