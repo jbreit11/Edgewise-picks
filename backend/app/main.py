@@ -1994,6 +1994,59 @@ def get_nfl_touchdown_research(
             "latest_game_at": as_utc(games[0]["row"].event_start_at).isoformat(),
         })
 
+    opportunity_metrics = (
+        "red_zone_targets", "red_zone_carries", "inside_5_targets",
+        "inside_5_carries", "goal_to_go_targets", "goal_to_go_carries",
+    )
+    opportunity_by_player = {}
+    ranked_ids = [item["player_id"] for item in ranked]
+    if ranked_ids:
+        opportunity_rows = db.execute(
+            select(DataObservation).where(
+                DataObservation.sport == "nfl",
+                DataObservation.entity_type == "player",
+                DataObservation.entity_id.in_(ranked_ids),
+                DataObservation.metric.in_(opportunity_metrics),
+                DataObservation.event_key.is_not(None),
+                DataObservation.event_start_at.is_not(None),
+                DataObservation.event_start_at < now_utc,
+                DataObservation.observed_at < now_utc,
+                DataObservation.value_number.is_not(None),
+                DataObservation.context["stat_scope"].as_string() == "game",
+            ).order_by(
+                DataObservation.entity_id.asc(),
+                DataObservation.event_start_at.desc(),
+                DataObservation.observed_at.desc(),
+                DataObservation.id.desc(),
+            )
+        ).scalars().all()
+        latest_opportunities = {}
+        for row in opportunity_rows:
+            key = (str(row.entity_id), str(row.event_key), row.metric)
+            if key in latest_opportunities:
+                continue
+            value = float(row.value_number)
+            if not math.isfinite(value) or value < 0:
+                continue
+            latest_opportunities[key] = row
+        for (player_id, event_key, metric), row in latest_opportunities.items():
+            game = opportunity_by_player.setdefault(player_id, {}).setdefault(
+                event_key, {"event_start_at": row.event_start_at, **{name: 0.0 for name in opportunity_metrics}}
+            )
+            game[metric] = float(row.value_number)
+            if as_utc(row.event_start_at) > as_utc(game["event_start_at"]):
+                game["event_start_at"] = row.event_start_at
+    for item in ranked:
+        opportunity_games = sorted(
+            opportunity_by_player.get(item["player_id"], {}).values(),
+            key=lambda game: as_utc(game["event_start_at"]),
+            reverse=True,
+        )
+        item["opportunity_games_sampled"] = len(opportunity_games)
+        for metric in opportunity_metrics:
+            item[f"season_{metric}"] = round(sum(game[metric] for game in opportunity_games), 2)
+            item[f"last_five_{metric}"] = round(sum(game[metric] for game in opportunity_games[:5]), 2)
+            item[f"last_ten_{metric}"] = round(sum(game[metric] for game in opportunity_games[:10]), 2)
     rank_key = lambda item: (-item["recency_weighted_td_per_game"], -item["historical_td_scoring_rate_pct"], item["player_name"].lower())
     ranked.sort(key=rank_key)
     position_ranks = {}
@@ -2015,7 +2068,7 @@ def get_nfl_touchdown_research(
         "minimum_games": 8,
         "players": ranked[:limit],
         "model_status": "historical_touchdown_research_only",
-        "warning": "This board summarizes historical rushing and receiving touchdowns from stored game logs. Historical scoring frequency is not an anytime-touchdown probability. It does not adjust for opponent, injuries, projected role, red-zone usage, weather, or sportsbook odds and has not been calibrated or validated for betting.",
+        "warning": "This board summarizes historical rushing and receiving touchdowns and separately reports observed red-zone and goal-line opportunities when available. Opportunity sample sizes can be incomplete until the new play-by-play feed is refreshed. Historical scoring frequency is not an anytime-touchdown probability and has not been calibrated or validated for betting.",
     }
 
 
