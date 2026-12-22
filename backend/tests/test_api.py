@@ -5607,7 +5607,7 @@ def test_elo_backtest_bounds_scan_to_most_recent_event_kickoffs():
         sport="nfl", league=None, minimum_training_games=5, holdout_games=100, db=db,
     )
     sql = str(db.statement.compile(compile_kwargs={"literal_binds": True})).lower()
-    assert "order by data_observations.event_start_at desc" in sql
+    assert "order by data_observations.event_start_at desc nulls last" in sql
     assert "data_observations.observed_at desc" in sql
     assert "limit 100000" in sql
     assert result["status"] == "insufficient_history"
