@@ -5582,6 +5582,7 @@ def test_elo_walk_forward_holdout_boundary_keeps_entire_simultaneous_slate_toget
     assert result["training_games"] == 30
     assert result["evaluated_games"] == 3
     assert result["holdout_games_requested"] == 2
+    assert result["holdout_games_actual"] == 3
     assert len({item["event_start_at"] for item in result["predictions"]}) == 1
     assert len({item["home_probability_percent"] for item in result["predictions"]}) == 1
 
