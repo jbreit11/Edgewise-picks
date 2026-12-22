@@ -322,7 +322,21 @@ def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, hol
             "note": "A chronological training period and a separate holdout period are both required.",
         }
 
-    training, holdout = games[:-holdout_games], games[-holdout_games:]
+    # Keep the chronological split on a kickoff boundary. If the requested
+    # holdout starts midway through a simultaneous slate, move the entire slate
+    # into holdout rather than training on one game's result before predicting another.
+    holdout_start_index = len(games) - holdout_games
+    holdout_start_at = games[holdout_start_index][0]
+    training = [game for game in games if game[0] < holdout_start_at]
+    holdout = [game for game in games if game[0] >= holdout_start_at]
+    if not training:
+        return {
+            "games_available": len(games), "training_games": 0,
+            "holdout_games_requested": holdout_games, "evaluated_games": 0,
+            "skipped_insufficient_history": len(games),
+            "status": "insufficient_history",
+            "note": "The requested holdout boundary leaves no earlier kickoff batches for training.",
+        }
     ratings, games_played = {}, {}
     def update_batch(batch):
         # All games sharing a kickoff timestamp must use the same pregame ratings.
