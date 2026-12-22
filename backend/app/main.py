@@ -332,7 +332,8 @@ def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, hol
     if not training:
         return {
             "games_available": len(games), "training_games": 0,
-            "holdout_games_requested": holdout_games, "evaluated_games": 0,
+            "holdout_games_requested": holdout_games, "holdout_games_actual": len(holdout),
+            "evaluated_games": 0,
             "skipped_insufficient_history": len(games),
             "status": "insufficient_history",
             "note": "The requested holdout boundary leaves no earlier kickoff batches for training.",
@@ -398,7 +399,8 @@ def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, hol
     if not count:
         return {
             "games_available": len(games), "training_games": len(training),
-            "holdout_games_requested": holdout_games, "evaluated_games": 0,
+            "holdout_games_requested": holdout_games, "holdout_games_actual": len(holdout),
+            "evaluated_games": 0,
             "skipped_insufficient_history": skipped, "status": "insufficient_team_history",
             "note": "No holdout games met the minimum prior-game requirement for both teams.",
         }
@@ -438,7 +440,8 @@ def evaluate_elo_walk_forward(observations, minimum_training_games: int = 5, hol
     tie_games = sum(item["actual_home_result"] == 0.5 for item in predictions)
     return {
         "games_available": len(games), "training_games": len(training),
-        "holdout_games_requested": holdout_games, "evaluated_games": count,
+        "holdout_games_requested": holdout_games, "holdout_games_actual": len(holdout),
+        "evaluated_games": count,
         "skipped_insufficient_history": skipped,
         "brier_score": round(brier, 5), "coin_flip_baseline_brier_score": round(baseline_brier, 5),
         "brier_improvement_vs_baseline_percent": round((baseline_brier - brier) / baseline_brier * 100, 2) if baseline_brier else 0.0,
