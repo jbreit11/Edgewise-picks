@@ -5587,6 +5587,32 @@ def test_elo_walk_forward_holdout_boundary_keeps_entire_simultaneous_slate_toget
     assert len({item["home_probability_percent"] for item in result["predictions"]}) == 1
 
 
+def test_elo_backtest_bounds_scan_to_most_recent_event_kickoffs():
+    class EmptyResult:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return []
+
+    class CapturingSession:
+        statement = None
+
+        def execute(self, statement):
+            self.statement = statement
+            return EmptyResult()
+
+    db = CapturingSession()
+    result = main_module.get_elo_walk_forward_backtest(
+        sport="nfl", league=None, minimum_training_games=5, holdout_games=100, db=db,
+    )
+    sql = str(db.statement.compile(compile_kwargs={"literal_binds": True})).lower()
+    assert "order by data_observations.event_start_at desc" in sql
+    assert "data_observations.observed_at desc" in sql
+    assert "limit 100000" in sql
+    assert result["status"] == "insufficient_history"
+
+
 def test_elo_walk_forward_backtest_refuses_too_small_history():
     from types import SimpleNamespace
     result = main_module.evaluate_elo_walk_forward([], minimum_training_games=5, holdout_games=10)
