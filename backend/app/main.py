@@ -573,7 +573,13 @@ def get_elo_walk_forward_backtest(
     )
     if league:
         query = query.where(DataObservation.league == league)
-    observations = db.execute(query.order_by(DataObservation.observed_at.asc()).limit(100000)).scalars().all()
+    # Bound the scan to the most recent event history. Sorting by event kickoff
+    # prevents old, frequently refreshed observations from crowding recent games
+    # out of the 100k-row window; the evaluator re-sorts games chronologically.
+    observations = db.execute(
+        query.order_by(DataObservation.event_start_at.desc(), DataObservation.observed_at.desc())
+        .limit(100000)
+    ).scalars().all()
     result = evaluate_elo_walk_forward(observations, minimum_training_games, holdout_games)
     result.update({
         "sport": sport, "league": league,
